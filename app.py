@@ -752,8 +752,7 @@ def admin_device_action(device_id, action):
 @login_required
 @super_admin_required
 def admin_import_batch():
-    """Insert a small batch of CSV person rows from the browser without timing out Render."""
-    from sqlalchemy import text
+    """Insert a small batch of CSV rows using low-memory bulk insert (safe for 512MB RAM)."""
     payload = request.get_json(silent=True) or {}
     rows = payload.get("rows") or []
     if not rows:
@@ -763,32 +762,8 @@ def admin_import_batch():
         s = str(val or "").replace("\r", " ").replace("\n", " ").strip()
         return s[:maxlen] if maxlen else s
 
-    db = get_db()
-    inserted = 0
-    is_sqlite = raw_db_url.startswith("sqlite")
-    sql = (
-        """INSERT OR IGNORE INTO persons
-           (code, name, nickname, common_name, birthdate, id_card, phone, workplace,
-            address, father, mother, notes, sex, house_name, island, source, atoll,
-            district, region, tag, status, summary)
-           VALUES
-           (:code, :name, :nickname, :common_name, :birthdate, :id_card, :phone, :workplace,
-            :address, :father, :mother, :notes, :sex, :house_name, :island, :source, :atoll,
-            :district, :region, :tag, :status, :summary)"""
-        if is_sqlite else
-        """INSERT INTO persons
-           (code, name, nickname, common_name, birthdate, id_card, phone, workplace,
-            address, father, mother, notes, sex, house_name, island, source, atoll,
-            district, region, tag, status, summary)
-           VALUES
-           (:code, :name, :nickname, :common_name, :birthdate, :id_card, :phone, :workplace,
-            :address, :father, :mother, :notes, :sex, :house_name, :island, :source, :atoll,
-            :district, :region, :tag, :status, :summary)
-           ON CONFLICT (code) DO NOTHING"""
-    )
-
-    params = []
-    for i, r in enumerate(rows):
+    tuples = []
+    for r in rows:
         raw_id = cv(r.get("id"))
         if not raw_id:
             continue
@@ -799,37 +774,50 @@ def admin_import_batch():
         region = " · ".join(x for x in [atoll, island] if x)[:140]
         notes = cv(r.get("notes"))
         src = cv(r.get("source"), 140)
-        params.append({
-            "code": code_val,
-            "name": name,
-            "nickname": cv(r.get("nickname"), 140),
-            "common_name": cv(r.get("common_name"), 180),
-            "birthdate": cv(r.get("birthdate"), 60),
-            "id_card": cv(r.get("id_card"), 80),
-            "phone": cv(r.get("phone"), 120),
-            "workplace": cv(r.get("workplace"), 200),
-            "address": cv(r.get("address")),
-            "father": cv(r.get("father"), 180),
-            "mother": cv(r.get("mother"), 180),
-            "notes": notes,
-            "sex": cv(r.get("sex"), 40),
-            "house_name": cv(r.get("house_name"), 180),
-            "island": island,
-            "source": src,
-            "atoll": atoll,
-            "district": cv(r.get("district"), 140),
-            "region": region,
-            "tag": src[:60] or "Imported",
-            "status": "verified",
-            "summary": notes,
-        })
+        tuples.append((
+            code_val, name, cv(r.get("nickname"), 140), cv(r.get("common_name"), 180),
+            cv(r.get("birthdate"), 60), cv(r.get("id_card"), 80), cv(r.get("phone"), 120),
+            cv(r.get("workplace"), 200), cv(r.get("address")), cv(r.get("father"), 180),
+            cv(r.get("mother"), 180), notes, cv(r.get("sex"), 40), cv(r.get("house_name"), 180),
+            island, src, atoll, cv(r.get("district"), 140), region,
+            src[:60] or "Imported", "verified", notes,
+        ))
 
-    if params:
-        res = db.execute(text(sql), params)
-        db.commit()
-        inserted = res.rowcount if res.rowcount and res.rowcount > 0 else len(params)
+    if not tuples:
+        return jsonify({"ok": True, "inserted": 0})
 
-    return jsonify({"ok": True, "inserted": inserted})
+    is_sqlite = raw_db_url.startswith("sqlite")
+    raw_conn = engine.raw_connection()
+    try:
+        cur = raw_conn.cursor()
+        if is_sqlite:
+            cur.executemany(
+                """INSERT OR IGNORE INTO persons
+                   (code, name, nickname, common_name, birthdate, id_card, phone, workplace,
+                    address, father, mother, notes, sex, house_name, island, source, atoll,
+                    district, region, tag, status, summary)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                tuples,
+            )
+        else:
+            from psycopg2.extras import execute_values
+            execute_values(
+                cur,
+                """INSERT INTO persons
+                   (code, name, nickname, common_name, birthdate, id_card, phone, workplace,
+                    address, father, mother, notes, sex, house_name, island, source, atoll,
+                    district, region, tag, status, summary)
+                   VALUES %s
+                   ON CONFLICT (code) DO NOTHING""",
+                tuples,
+                page_size=250,
+            )
+        raw_conn.commit()
+        cur.close()
+    finally:
+        raw_conn.close()
+
+    return jsonify({"ok": True, "inserted": len(tuples)})
 
 
 @app.route("/admin/import-done", methods=["POST"])

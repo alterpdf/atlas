@@ -75,7 +75,7 @@
       <div>
         <h2 class="text-base font-semibold text-white">Browser CSV Importer (No Software Needed)</h2>
         <p class="text-xs text-slate-400 mt-1">
-          Your browser reads the file locally and sends it straight to your private Neon database in small batches (1,000 rows at a time), so Render won't time out and the CSV never touches GitHub. Re-running safely skips duplicate IDs.
+          Your browser reads the file locally and sends it straight to your private Neon database in small batches (250 rows at a time), so Render won't time out and the CSV never touches GitHub. Re-running safely skips duplicate IDs.
         </p>
       </div>
 
@@ -170,7 +170,7 @@
           const delim = (first.split('\t').length > first.split(',').length) ? '\t' : ',';
           const headers = parseDelimitedLine(first, delim).map(h => h.trim().toLowerCase());
           const totalRows = lines.length - 1;
-          const batchSize = 1000;
+          const batchSize = 250;
           let processed = 0;
 
           for (let start = 1; start < lines.length; start += batchSize) {
