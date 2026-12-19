@@ -43,7 +43,7 @@ if raw_db_url.startswith("postgres://"):
     raw_db_url = raw_db_url.replace("postgres://", "postgresql://", 1)
 
 connect_args = {"check_same_thread": False} if raw_db_url.startswith("sqlite") else {}
-engine = create_engine(raw_db_url, connect_args=connect_args, pool_pre_ping=True)
+engine = create_engine(raw_db_url, connect_args=connect_args, pool_pre_ping=True, pool_recycle=240)
 SessionLocal = scoped_session(sessionmaker(bind=engine, autoflush=False, autocommit=False))
 Base = declarative_base()
 
@@ -253,7 +253,7 @@ def run_light_migrations():
             try:
                 with engine.begin() as conn:
                     conn.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
-                    for col in ["name", "common_name", "nickname", "id_card", "phone", "house_name", "island"]:
+                    for col in ["name", "common_name", "nickname", "id_card", "phone", "house_name", "island", "atoll", "district", "code", "region"]:
                         conn.execute(text(
                             f"CREATE INDEX IF NOT EXISTS ix_persons_{col}_trgm ON persons USING gin ({col} gin_trgm_ops)"
                         ))
@@ -326,13 +326,22 @@ def super_admin_required(fn):
     return wrapper
 
 
+_pending_devices_cache = {"ts": 0.0, "count": 0}
+
+
 @app.context_processor
 def inject_globals():
-    db = get_db()
+    import time
     user = current_user()
     pending_count = 0
     if user and user.is_super_admin:
-        pending_count = db.query(Device).filter_by(status="pending").count()
+        now = time.time()
+        if now - _pending_devices_cache["ts"] < 30:
+            pending_count = _pending_devices_cache["count"]
+        else:
+            pending_count = get_db().query(Device).filter_by(status="pending").count()
+            _pending_devices_cache["ts"] = now
+            _pending_devices_cache["count"] = pending_count
     return {"user": user, "pending_devices_count": pending_count}
 
 
@@ -483,28 +492,17 @@ def fast_people_count(db):
     return db.query(Person).count()
 
 
+@app.route("/health")
+def health():
+    """Lightweight keep-alive endpoint for uptime pingers (does NOT wake Neon)."""
+    return "ok", 200
+
+
 @app.route("/")
 @login_required
 def dashboard():
-    import time
-    db = get_db()
-    now = time.time()
-    if _stats_cache["data"] and (now - _stats_cache["ts"] < 60):
-        stats = dict(_stats_cache["data"])
-        stats["pending_devices"] = db.query(Device).filter_by(status="pending").count()
-    else:
-        stats = {
-            "people": fast_people_count(db),
-            "linked": db.query(PersonAccount).count(),
-            "accounts": db.query(ExternalAccount).count(),
-            "edges": db.query(AccountRelationship).count(),
-            "members": db.query(User).count(),
-            "pending_devices": db.query(Device).filter_by(status="pending").count(),
-        }
-        _stats_cache["ts"] = now
-        _stats_cache["data"] = dict(stats)
-    recent = db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(8).all()
-    return render_template("dashboard.html", stats=stats, recent=recent)
+    # Dashboard body is intentionally empty for now—skip unused heavy queries.
+    return render_template("dashboard.html", stats={}, recent=[])
 
 
 # ---------------------------------------------------------------------------
@@ -520,12 +518,6 @@ def people():
     query = db.query(Person)
     if q:
         like = f"%{q}%"
-        acct_person_ids = (
-            db.query(PersonAccount.person_id)
-            .join(ExternalAccount)
-            .filter(or_(ExternalAccount.current_username.ilike(like), ExternalAccount.external_id.ilike(like)))
-            .subquery()
-        )
         query = query.filter(
             or_(
                 Person.name.ilike(like),
@@ -539,7 +531,6 @@ def people():
                 Person.district.ilike(like),
                 Person.code.ilike(like),
                 Person.region.ilike(like),
-                Person.id.in_(acct_person_ids),
             )
         )
         log_audit(db, "search", f"Searched people for '{q}'")
@@ -550,6 +541,25 @@ def people():
         query = query.filter(Person.id.in_(linked_ids))
 
     rows = query.order_by(Person.id.desc()).limit(50).all()
+    if q and len(rows) < 50:
+        like = f"%{q}%"
+        acct_pids = [
+            pid for (pid,) in (
+                db.query(PersonAccount.person_id)
+                .join(ExternalAccount)
+                .filter(or_(ExternalAccount.current_username.ilike(like), ExternalAccount.external_id.ilike(like)))
+                .distinct()
+                .limit(50)
+                .all()
+            )
+        ]
+        existing_ids = {r.id for r in rows}
+        extra_ids = [pid for pid in acct_pids if pid not in existing_ids]
+        if extra_ids:
+            extra_q = db.query(Person).filter(Person.id.in_(extra_ids))
+            if flt == "flagged":
+                extra_q = extra_q.filter_by(status="flagged")
+            rows.extend(extra_q.limit(50 - len(rows)).all())
     link_counts = {}
     if rows:
         from sqlalchemy import func
