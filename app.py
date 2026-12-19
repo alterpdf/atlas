@@ -248,6 +248,17 @@ def run_light_migrations():
             for col, coltype in add_cols:
                 if col not in pcols:
                     conn.execute(text(f"ALTER TABLE persons ADD COLUMN {col} {coltype}"))
+        # Fast fuzzy search indexes (pg_trgm) so searches stay instant on 270k+ rows
+        if not raw_db_url.startswith("sqlite"):
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
+                    for col in ["name", "common_name", "nickname", "id_card", "phone", "house_name", "island"]:
+                        conn.execute(text(
+                            f"CREATE INDEX IF NOT EXISTS ix_persons_{col}_trgm ON persons USING gin ({col} gin_trgm_ops)"
+                        ))
+            except Exception as exc:
+                print("Skipped pg_trgm index setup:", exc)
 
 
 run_light_migrations()
@@ -454,18 +465,44 @@ def logout():
 # ---------------------------------------------------------------------------
 # Route: Dashboard
 # ---------------------------------------------------------------------------
+_stats_cache = {"ts": 0.0, "data": None}
+
+
+def fast_people_count(db):
+    """Instant people count on Postgres (avoids full 270k-row scan on every Dashboard load)."""
+    if not raw_db_url.startswith("sqlite"):
+        try:
+            from sqlalchemy import text
+            row = db.execute(text(
+                "SELECT GREATEST(reltuples::bigint, 0) FROM pg_class WHERE relname = 'persons'"
+            )).fetchone()
+            if row and row[0] and row[0] > 0:
+                return int(row[0])
+        except Exception:
+            pass
+    return db.query(Person).count()
+
+
 @app.route("/")
 @login_required
 def dashboard():
+    import time
     db = get_db()
-    stats = {
-        "people": db.query(Person).count(),
-        "linked": db.query(PersonAccount).count(),
-        "accounts": db.query(ExternalAccount).count(),
-        "edges": db.query(AccountRelationship).count(),
-        "members": db.query(User).count(),
-        "pending_devices": db.query(Device).filter_by(status="pending").count(),
-    }
+    now = time.time()
+    if _stats_cache["data"] and (now - _stats_cache["ts"] < 60):
+        stats = dict(_stats_cache["data"])
+        stats["pending_devices"] = db.query(Device).filter_by(status="pending").count()
+    else:
+        stats = {
+            "people": fast_people_count(db),
+            "linked": db.query(PersonAccount).count(),
+            "accounts": db.query(ExternalAccount).count(),
+            "edges": db.query(AccountRelationship).count(),
+            "members": db.query(User).count(),
+            "pending_devices": db.query(Device).filter_by(status="pending").count(),
+        }
+        _stats_cache["ts"] = now
+        _stats_cache["data"] = dict(stats)
     recent = db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(8).all()
     return render_template("dashboard.html", stats=stats, recent=recent)
 
@@ -513,10 +550,29 @@ def people():
         query = query.filter(Person.id.in_(linked_ids))
 
     rows = query.order_by(Person.id.desc()).limit(50).all()
+    link_counts = {}
+    if rows:
+        from sqlalchemy import func
+        ids = [r.id for r in rows]
+        for pid, cnt in (
+            db.query(PersonAccount.person_id, func.count(PersonAccount.id))
+            .filter(PersonAccount.person_id.in_(ids))
+            .group_by(PersonAccount.person_id)
+            .all()
+        ):
+            link_counts[pid] = cnt
     selected_id = request.args.get("id", type=int)
     selected = db.get(Person, selected_id) if selected_id else (rows[0] if rows else None)
     family = get_family_tree(db, selected) if selected else None
-    return render_template("people.html", people=rows, selected=selected, family=family, q=q, flt=flt)
+    return render_template(
+        "people.html",
+        people=rows,
+        link_counts=link_counts,
+        selected=selected,
+        family=family,
+        q=q,
+        flt=flt,
+    )
 
 
 def get_family_tree(db, person):
@@ -669,6 +725,68 @@ def add_relative(person_id):
     db.commit()
     log_audit(db, "edit", f"Linked {other.name} as {rel_type} of {person.name}")
     flash(f"Added {other.name} as {rel_type} of {person.name}.", "success")
+    return redirect(url_for("people", id=person_id))
+
+
+
+@app.route("/people/<int:person_id>/relatives/bulk", methods=["POST"])
+@login_required
+@perm_required("can_edit")
+def add_relatives_bulk(person_id):
+    db = get_db()
+    person = db.get(Person, person_id)
+    rel_type = request.form.get("relation_type", "").strip().lower()
+    note = request.form.get("note", "").strip()[:255]
+    raw_ids = request.form.getlist("other_ids")
+    allowed = {"father", "mother", "spouse", "sibling", "child"}
+    if not person or rel_type not in allowed or not raw_ids:
+        flash("Pick a relationship type and at least one person.", "warn")
+        return redirect(url_for("people", id=person_id))
+
+    added = 0
+    skipped = 0
+    actor = session.get("user_name", "Member")
+    for rid in raw_ids:
+        try:
+            other_id = int(rid)
+        except ValueError:
+            continue
+        if other_id == person.id:
+            continue
+        other = db.get(Person, other_id)
+        if not other:
+            continue
+        exists = (
+            db.query(PersonRelationship)
+            .filter(
+                or_(
+                    (PersonRelationship.person_a_id == other.id) & (PersonRelationship.person_b_id == person.id),
+                    (PersonRelationship.person_a_id == person.id) & (PersonRelationship.person_b_id == other.id),
+                )
+            )
+            .first()
+        )
+        if exists:
+            skipped += 1
+            continue
+        db.add(PersonRelationship(
+            person_a_id=other.id,
+            person_b_id=person.id,
+            relation_type=rel_type,
+            note=note,
+            created_by=actor,
+        ))
+        added += 1
+
+    if added:
+        db.commit()
+        log_audit(db, "edit", f"Bulk linked {added} {rel_type}(s) to {person.name}")
+        msg = f"Added {added} {rel_type}(s) to {person.name}."
+        if skipped:
+            msg += f" ({skipped} already linked)"
+        flash(msg, "success")
+    else:
+        flash("Those people were already linked.", "warn")
     return redirect(url_for("people", id=person_id))
 
 

@@ -42,7 +42,7 @@
                 <div class="text-sm font-semibold text-white truncate">{{ p.name }}</div>
                 <div class="text-[11px] text-slate-400 truncate">{{ p.id_card or p.code }} · {{ p.island or p.region or 'No island' }}</div>
               </div>
-              <span class="px-2 py-0.5 rounded-full text-[10px] bg-blue-500/15 text-blue-300 border border-blue-500/30">{{ p.accounts | length }}</span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] bg-blue-500/15 text-blue-300 border border-blue-500/30">{{ link_counts.get(p.id, 0) }}</span>
             </div>
           </a>
         {% else %}
@@ -285,39 +285,46 @@
         {% endif %}
       </div>
 
-      <!-- Add Relative Modal -->
+      <!-- Add Relative Modal (Multi-Select Bulk Linking) -->
       {% if user.is_super_admin or user.can_edit %}
       <div id="rel-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
         <div class="glass rounded-2xl w-full max-w-md p-6 border border-slate-700 space-y-4">
           <div class="flex items-center justify-between">
-            <h3 class="text-base font-semibold text-white">Add Relative for {{ selected.name }}</h3>
+            <h3 class="text-base font-semibold text-white">Add Relatives for {{ selected.name }}</h3>
             <button type="button" id="rel-modal-close" class="text-slate-400 hover:text-white text-lg leading-none">×</button>
           </div>
-          <form method="post" action="{{ url_for('add_relative', person_id=selected.id) }}" class="space-y-3">
-            <input type="hidden" name="other_id" id="rel-other-id" required />
+          <form method="post" action="{{ url_for('add_relatives_bulk', person_id=selected.id) }}" class="space-y-3" id="rel-bulk-form">
             <div>
-              <label class="block text-xs text-slate-400 mb-1">Search person (name, ID card, phone, house)</label>
-              <input id="rel-search-input" type="text" autocomplete="off" placeholder="Type at least 2 characters..." class="w-full px-3 py-2 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
-              <div id="rel-search-results" class="mt-1.5 max-h-40 overflow-y-auto space-y-1"></div>
-              <div id="rel-picked-label" class="hidden mt-2 px-3 py-2 rounded-lg bg-blue-600/15 border border-blue-500/40 text-xs text-blue-200"></div>
-            </div>
-            <div>
-              <label class="block text-xs text-slate-400 mb-1">This person is {{ selected.name }}'s...</label>
+              <label class="block text-xs text-slate-400 mb-1">1. They are {{ selected.name }}'s...</label>
               <select name="relation_type" class="w-full px-3 py-2 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100">
+                <option value="sibling">Sibling(s)</option>
+                <option value="child">Child / Children</option>
                 <option value="father">Father</option>
                 <option value="mother">Mother</option>
                 <option value="spouse">Spouse</option>
-                <option value="sibling">Sibling</option>
-                <option value="child">Child</option>
               </select>
             </div>
+
             <div>
-              <label class="block text-xs text-slate-400 mb-1">Optional note</label>
-              <input name="note" type="text" placeholder="e.g. Verified from family record" class="w-full px-3 py-2 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
+              <label class="block text-xs text-slate-400 mb-1">2. Search & click to add one or many people</label>
+              <input id="rel-search-input" type="text" autocomplete="off" placeholder="Search name, ID card, phone, house..." class="w-full px-3 py-2 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
+              <div id="rel-search-results" class="mt-1.5 max-h-44 overflow-y-auto space-y-1"></div>
             </div>
+
+            <div id="rel-selected-wrap" class="hidden space-y-1.5">
+              <div class="text-[11px] font-medium text-blue-300">Selected to link (<span id="rel-selected-count">0</span>):</div>
+              <div id="rel-selected-chips" class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded-xl bg-slate-950/60 border border-slate-800"></div>
+              <div id="rel-hidden-inputs"></div>
+            </div>
+
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Optional note (applies to all selected)</label>
+              <input name="note" type="text" placeholder="e.g. Same family record" class="w-full px-3 py-2 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
+            </div>
+
             <div class="flex justify-end gap-2 pt-2">
               <button type="button" id="rel-modal-cancel" class="px-3.5 py-2 rounded-lg text-xs text-slate-300 hover:bg-slate-800">Cancel</button>
-              <button type="submit" id="rel-submit-btn" disabled class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-xs font-medium text-white">Save Link</button>
+              <button type="submit" id="rel-submit-btn" disabled class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-xs font-medium text-white">Save Links</button>
             </div>
           </form>
         </div>
@@ -331,28 +338,58 @@
           const cancelBtn = document.getElementById('rel-modal-cancel');
           const searchInp = document.getElementById('rel-search-input');
           const resultsEl = document.getElementById('rel-search-results');
-          const hiddenId = document.getElementById('rel-other-id');
-          const pickedEl = document.getElementById('rel-picked-label');
+          const selectedWrap = document.getElementById('rel-selected-wrap');
+          const selectedCount = document.getElementById('rel-selected-count');
+          const chipsEl = document.getElementById('rel-selected-chips');
+          const hiddenInputs = document.getElementById('rel-hidden-inputs');
           const submitBtn = document.getElementById('rel-submit-btn');
           const excludeId = {{ selected.id }};
 
-          function pickPerson(id, label) {
-            hiddenId.value = id;
-            pickedEl.textContent = 'Selected: ' + label;
-            pickedEl.classList.remove('hidden');
-            resultsEl.innerHTML = '';
-            submitBtn.disabled = false;
+          const picked = new Map(); // id -> name
+
+          function renderPicked() {
+            const count = picked.size;
+            selectedCount.textContent = count;
+            selectedWrap.classList.toggle('hidden', count === 0);
+            submitBtn.disabled = count === 0;
+            submitBtn.textContent = count > 1 ? `Save All Links (${count})` : 'Save Link';
+
+            chipsEl.innerHTML = '';
+            hiddenInputs.innerHTML = '';
+            picked.forEach((name, id) => {
+              const chip = document.createElement('span');
+              chip.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-600/20 border border-blue-500/40 text-[11px] text-blue-200';
+              chip.innerHTML = `<span>${name.replace(/</g, '&lt;')}</span><button type="button" data-unpick="${id}" class="text-blue-300 hover:text-white leading-none">×</button>`;
+              chipsEl.appendChild(chip);
+
+              const inp = document.createElement('input');
+              inp.type = 'hidden';
+              inp.name = 'other_ids';
+              inp.value = id;
+              hiddenInputs.appendChild(inp);
+            });
+
+            chipsEl.querySelectorAll('[data-unpick]').forEach(btn => {
+              btn.addEventListener('click', () => {
+                picked.delete(btn.dataset.unpick);
+                renderPicked();
+              });
+            });
+          }
+
+          function addPicked(id, name) {
+            picked.set(String(id), name);
+            renderPicked();
           }
 
           function openModal() { modal.classList.remove('hidden'); searchInp.focus(); }
           function closeModal() { modal.classList.add('hidden'); }
 
           if (openBtn) openBtn.addEventListener('click', () => {
-            hiddenId.value = '';
-            pickedEl.classList.add('hidden');
+            picked.clear();
+            renderPicked();
             searchInp.value = '';
             resultsEl.innerHTML = '';
-            submitBtn.disabled = true;
             openModal();
           });
           if (closeBtn) closeBtn.addEventListener('click', closeModal);
@@ -361,7 +398,7 @@
 
           document.querySelectorAll('[data-quick-link-id]').forEach(btn => {
             btn.addEventListener('click', () => {
-              pickPerson(btn.dataset.quickLinkId, btn.dataset.quickLinkName);
+              addPicked(btn.dataset.quickLinkId, btn.dataset.quickLinkName);
               openModal();
             });
           });
@@ -379,14 +416,25 @@
                 return;
               }
               resultsEl.innerHTML = list.map(p => {
+                const isAdded = picked.has(String(p.id));
                 const meta = [p.id_card || p.code, p.house_name, p.island].filter(Boolean).join(' · ');
-                return `<button type="button" data-pick-id="${p.id}" data-pick-name="${p.name.replace(/"/g, '&quot;')}" class="w-full text-left px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs">
-                  <div class="text-slate-100 font-medium">${p.name}</div>
-                  <div class="text-[10px] text-slate-400">${meta}</div>
+                return `<button type="button" data-pick-id="${p.id}" data-pick-name="${p.name.replace(/"/g, '&quot;')}" class="w-full text-left px-2.5 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 transition ${
+                  isAdded ? 'bg-blue-600/20 border-blue-500/40' : 'bg-slate-900 hover:bg-slate-800 border-slate-800'
+                }">
+                  <div class="min-w-0">
+                    <div class="text-slate-100 font-medium truncate">${p.name.replace(/</g, '&lt;')}</div>
+                    <div class="text-[10px] text-slate-400 truncate">${meta}</div>
+                  </div>
+                  <span class="text-[10px] font-medium ${isAdded ? 'text-blue-300' : 'text-slate-400'}">${isAdded ? 'Added ✓' : '+ Add'}</span>
                 </button>`;
               }).join('');
               resultsEl.querySelectorAll('[data-pick-id]').forEach(b => {
-                b.addEventListener('click', () => pickPerson(b.dataset.pickId, b.dataset.pickName));
+                b.addEventListener('click', () => {
+                  addPicked(b.dataset.pickId, b.dataset.pickName);
+                  const badge = b.querySelector('span');
+                  if (badge) { badge.textContent = 'Added ✓'; badge.className = 'text-[10px] font-medium text-blue-300'; }
+                  b.className = 'w-full text-left px-2.5 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 transition bg-blue-600/20 border-blue-500/40';
+                });
               });
             }, 220);
           });
