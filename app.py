@@ -174,6 +174,21 @@ class AccountRelationship(Base):
     created_at = Column(DateTime, default=utcnow)
 
 
+class PersonRelationship(Base):
+    __tablename__ = "person_relationships"
+    id = Column(Integer, primary_key=True)
+    # Stored as: person_a IS <relation_type> OF person_b
+    person_a_id = Column(Integer, ForeignKey("persons.id"), nullable=False, index=True)
+    person_b_id = Column(Integer, ForeignKey("persons.id"), nullable=False, index=True)
+    relation_type = Column(String(30), nullable=False)  # father / mother / spouse / sibling / child
+    note = Column(String(255), default="", nullable=False)
+    created_by = Column(String(120), default="Super Admin", nullable=False)
+    created_at = Column(DateTime, default=utcnow)
+
+    person_a = relationship("Person", foreign_keys=[person_a_id])
+    person_b = relationship("Person", foreign_keys=[person_b_id])
+
+
 class AuditLog(Base):
     __tablename__ = "audit_logs"
     id = Column(Integer, primary_key=True)
@@ -500,7 +515,175 @@ def people():
     rows = query.order_by(Person.id.desc()).limit(50).all()
     selected_id = request.args.get("id", type=int)
     selected = db.get(Person, selected_id) if selected_id else (rows[0] if rows else None)
-    return render_template("people.html", people=rows, selected=selected, q=q, flt=flt)
+    family = get_family_tree(db, selected) if selected else None
+    return render_template("people.html", people=rows, selected=selected, family=family, q=q, flt=flt)
+
+
+def get_family_tree(db, person):
+    """Build two-way family tree groups + same-household suggestions."""
+    rels = (
+        db.query(PersonRelationship)
+        .filter(
+            or_(
+                PersonRelationship.person_a_id == person.id,
+                PersonRelationship.person_b_id == person.id,
+            )
+        )
+        .all()
+    )
+    parents, spouses, siblings, children = [], [], [], []
+    seen_ids = {person.id}
+
+    def add_unique(target_list, other, label, rel_id, note):
+        if not other:
+            return
+        seen_ids.add(other.id)
+        if any(item["person"].id == other.id for item in target_list):
+            return
+        target_list.append({"person": other, "label": label, "rel_id": rel_id, "note": note})
+
+    for r in rels:
+        if r.person_b_id == person.id:
+            # person_a IS r.relation_type OF person (person_b)
+            other = r.person_a
+            if r.relation_type == "father":
+                add_unique(parents, other, "Father", r.id, r.note)
+            elif r.relation_type == "mother":
+                add_unique(parents, other, "Mother", r.id, r.note)
+            elif r.relation_type == "child":
+                add_unique(children, other, "Child", r.id, r.note)
+            elif r.relation_type == "spouse":
+                add_unique(spouses, other, "Spouse", r.id, r.note)
+            elif r.relation_type == "sibling":
+                add_unique(siblings, other, "Sibling", r.id, r.note)
+        else:
+            # person IS r.relation_type OF person_b (other)
+            other = r.person_b
+            if r.relation_type in ("father", "mother"):
+                add_unique(children, other, "Child", r.id, r.note)
+            elif r.relation_type == "child":
+                add_unique(parents, other, "Parent", r.id, r.note)
+            elif r.relation_type == "spouse":
+                add_unique(spouses, other, "Spouse", r.id, r.note)
+            elif r.relation_type == "sibling":
+                add_unique(siblings, other, "Sibling", r.id, r.note)
+
+    household = []
+    if person.house_name:
+        hq = db.query(Person).filter(
+            Person.house_name == person.house_name,
+            Person.id != person.id,
+        )
+        if person.island:
+            hq = hq.filter(Person.island == person.island)
+        for h in hq.limit(12).all():
+            if h.id not in seen_ids:
+                household.append(h)
+
+    return {
+        "parents": parents,
+        "spouses": spouses,
+        "siblings": siblings,
+        "children": children,
+        "household": household,
+    }
+
+
+@app.route("/api/people/search")
+@login_required
+@perm_required("can_search")
+def api_people_search():
+    db = get_db()
+    q = request.args.get("q", "").strip()
+    exclude_id = request.args.get("exclude", type=int)
+    if len(q) < 2:
+        return jsonify([])
+    like = f"%{q}%"
+    qry = db.query(Person).filter(
+        or_(
+            Person.name.ilike(like),
+            Person.common_name.ilike(like),
+            Person.id_card.ilike(like),
+            Person.house_name.ilike(like),
+            Person.phone.ilike(like),
+            Person.code.ilike(like),
+        )
+    )
+    if exclude_id:
+        qry = qry.filter(Person.id != exclude_id)
+    rows = qry.limit(12).all()
+    return jsonify([
+        {
+            "id": p.id,
+            "name": p.name,
+            "code": p.code,
+            "id_card": p.id_card,
+            "house_name": p.house_name,
+            "island": p.island,
+        }
+        for p in rows
+    ])
+
+
+@app.route("/people/<int:person_id>/relative", methods=["POST"])
+@login_required
+@perm_required("can_edit")
+def add_relative(person_id):
+    db = get_db()
+    person = db.get(Person, person_id)
+    other_id = request.form.get("other_id", type=int)
+    rel_type = request.form.get("relation_type", "").strip().lower()
+    note = request.form.get("note", "").strip()[:255]
+    allowed = {"father", "mother", "spouse", "sibling", "child"}
+    if not person or not other_id or other_id == person.id or rel_type not in allowed:
+        flash("Pick a valid person and relationship type.", "warn")
+        return redirect(url_for("people", id=person_id))
+
+    other = db.get(Person, other_id)
+    if not other:
+        flash("Selected relative was not found.", "warn")
+        return redirect(url_for("people", id=person_id))
+
+    # Avoid exact duplicates in either direction
+    exists = (
+        db.query(PersonRelationship)
+        .filter(
+            or_(
+                (PersonRelationship.person_a_id == other.id) & (PersonRelationship.person_b_id == person.id),
+                (PersonRelationship.person_a_id == person.id) & (PersonRelationship.person_b_id == other.id),
+            )
+        )
+        .first()
+    )
+    if exists:
+        flash("Those two people are already connected in the family tree.", "warn")
+        return redirect(url_for("people", id=person_id))
+
+    db.add(PersonRelationship(
+        person_a_id=other.id,
+        person_b_id=person.id,
+        relation_type=rel_type,
+        note=note,
+        created_by=session.get("user_name", "Member"),
+    ))
+    db.commit()
+    log_audit(db, "edit", f"Linked {other.name} as {rel_type} of {person.name}")
+    flash(f"Added {other.name} as {rel_type} of {person.name}.", "success")
+    return redirect(url_for("people", id=person_id))
+
+
+@app.route("/people/<int:person_id>/relative/<int:rel_id>/remove", methods=["POST"])
+@login_required
+@perm_required("can_edit")
+def remove_relative(person_id, rel_id):
+    db = get_db()
+    rel = db.get(PersonRelationship, rel_id)
+    if rel and (rel.person_a_id == person_id or rel.person_b_id == person_id):
+        db.delete(rel)
+        db.commit()
+        log_audit(db, "edit", f"Removed family link #{rel_id} from person #{person_id}")
+        flash("Family link removed.", "info")
+    return redirect(url_for("people", id=person_id))
 
 
 @app.route("/people/create", methods=["POST"])
