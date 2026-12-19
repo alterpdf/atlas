@@ -1,0 +1,676 @@
+import os
+import re
+import secrets
+from datetime import datetime, timedelta, timezone
+from functools import wraps
+
+from flask import (
+    Flask,
+    abort,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    create_engine,
+    or_,
+)
+from sqlalchemy.orm import declarative_base, relationship, scoped_session, sessionmaker
+from werkzeug.security import check_password_hash, generate_password_hash
+
+# ---------------------------------------------------------------------------
+# App & Database Setup
+# ---------------------------------------------------------------------------
+app = Flask(__name__)
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
+
+raw_db_url = os.environ.get("DATABASE_URL", "sqlite:///atlas_local.db")
+if raw_db_url.startswith("postgres://"):
+    raw_db_url = raw_db_url.replace("postgres://", "postgresql://", 1)
+
+connect_args = {"check_same_thread": False} if raw_db_url.startswith("sqlite") else {}
+engine = create_engine(raw_db_url, connect_args=connect_args, pool_pre_ping=True)
+SessionLocal = scoped_session(sessionmaker(bind=engine, autoflush=False, autocommit=False))
+Base = declarative_base()
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+def password_is_valid(pw: str) -> bool:
+    """Enforce agreed password policy: >=10 chars, >=1 number, >=1 symbol."""
+    return (
+        len(pw) >= 10
+        and bool(re.search(r"\d", pw))
+        and bool(re.search(r"[^A-Za-z0-9]", pw))
+    )
+
+
+def generate_temp_password() -> str:
+    return f"Atlas#{secrets.randbelow(9000) + 1000}!"
+
+
+# ---------------------------------------------------------------------------
+# Database Models
+# ---------------------------------------------------------------------------
+class User(Base):
+    __tablename__ = "users"
+    id = Column(Integer, primary_key=True)
+    name = Column(String(120), nullable=False)
+    email = Column(String(180), unique=True, nullable=False, index=True)
+    password_hash = Column(String(255), nullable=False)
+    is_super_admin = Column(Boolean, default=False, nullable=False)
+    must_change_password = Column(Boolean, default=True, nullable=False)
+    can_search = Column(Boolean, default=True, nullable=False)
+    can_edit = Column(Boolean, default=False, nullable=False)
+    can_link = Column(Boolean, default=False, nullable=False)
+    can_graph = Column(Boolean, default=True, nullable=False)
+    can_export = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=utcnow)
+    last_login_at = Column(DateTime, nullable=True)
+
+    devices = relationship("Device", back_populates="user", cascade="all, delete-orphan")
+
+
+class Device(Base):
+    __tablename__ = "devices"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    device_label = Column(String(160), nullable=False)
+    token = Column(String(64), unique=True, nullable=False, index=True)
+    status = Column(String(20), default="pending", nullable=False)  # pending/approved/rejected
+    created_at = Column(DateTime, default=utcnow)
+    reviewed_at = Column(DateTime, nullable=True)
+
+    user = relationship("User", back_populates="devices")
+
+
+class Person(Base):
+    __tablename__ = "persons"
+    id = Column(Integer, primary_key=True)
+    code = Column(String(32), unique=True, nullable=False, index=True)
+    name = Column(String(180), nullable=False, index=True)
+    region = Column(String(140), default="", nullable=False)
+    tag = Column(String(60), default="Active", nullable=False)
+    status = Column(String(30), default="verified", nullable=False)  # verified / flagged
+    summary = Column(Text, default="", nullable=False)
+    created_at = Column(DateTime, default=utcnow)
+
+    accounts = relationship("PersonAccount", back_populates="person", cascade="all, delete-orphan")
+
+
+class ExternalAccount(Base):
+    __tablename__ = "external_accounts"
+    id = Column(Integer, primary_key=True)
+    platform = Column(String(50), nullable=False)
+    external_id = Column(String(120), unique=True, nullable=False, index=True)
+    current_username = Column(String(120), nullable=False, index=True)
+    profile_url = Column(String(255), default="", nullable=False)
+    first_seen = Column(DateTime, default=utcnow)
+    last_seen = Column(DateTime, default=utcnow)
+
+    history = relationship("UsernameHistory", back_populates="account", cascade="all, delete-orphan")
+
+
+class UsernameHistory(Base):
+    __tablename__ = "username_history"
+    id = Column(Integer, primary_key=True)
+    account_id = Column(Integer, ForeignKey("external_accounts.id"), nullable=False)
+    old_username = Column(String(120), nullable=False)
+    changed_at = Column(DateTime, default=utcnow)
+
+    account = relationship("ExternalAccount", back_populates="history")
+
+
+class PersonAccount(Base):
+    __tablename__ = "person_accounts"
+    id = Column(Integer, primary_key=True)
+    person_id = Column(Integer, ForeignKey("persons.id"), nullable=False)
+    account_id = Column(Integer, ForeignKey("external_accounts.id"), nullable=False)
+    linked_by = Column(String(120), default="Super Admin", nullable=False)
+    linked_at = Column(DateTime, default=utcnow)
+
+    person = relationship("Person", back_populates="accounts")
+    account = relationship("ExternalAccount")
+
+
+class AccountRelationship(Base):
+    __tablename__ = "account_relationships"
+    id = Column(Integer, primary_key=True)
+    source_account_id = Column(Integer, ForeignKey("external_accounts.id"), nullable=False)
+    target_account_id = Column(Integer, ForeignKey("external_accounts.id"), nullable=False)
+    relation_type = Column(String(40), default="follows", nullable=False)
+    created_at = Column(DateTime, default=utcnow)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    id = Column(Integer, primary_key=True)
+    actor_name = Column(String(120), nullable=False)
+    category = Column(String(40), nullable=False)  # auth / search / edit / admin / device
+    action = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=utcnow)
+
+
+Base.metadata.create_all(bind=engine)
+
+
+# ---------------------------------------------------------------------------
+# Helpers & Security Decorators
+# ---------------------------------------------------------------------------
+@app.teardown_appcontext
+def shutdown_session(exception=None):
+    SessionLocal.remove()
+
+
+def get_db():
+    return SessionLocal()
+
+
+def log_audit(db, category: str, action: str, actor: str | None = None):
+    who = actor or session.get("user_name") or "System"
+    db.add(AuditLog(actor_name=who, category=category, action=action))
+    db.commit()
+
+
+def current_user():
+    uid = session.get("user_id")
+    if not uid:
+        return None
+    return get_db().get(User, uid)
+
+
+def login_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        user = current_user()
+        if not user:
+            return redirect(url_for("login"))
+        if user.must_change_password and request.endpoint not in ("change_password", "logout"):
+            return redirect(url_for("change_password"))
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+def perm_required(perm_attr: str):
+    def decorator(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            user = current_user()
+            if not user:
+                return redirect(url_for("login"))
+            if not (user.is_super_admin or getattr(user, perm_attr, False)):
+                flash("You do not have permission to access that section.", "warn")
+                return redirect(url_for("dashboard"))
+            return fn(*args, **kwargs)
+        return wrapper
+    return decorator
+
+
+def super_admin_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        user = current_user()
+        if not user:
+            return redirect(url_for("login"))
+        if not user.is_super_admin:
+            abort(403)
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+@app.context_processor
+def inject_globals():
+    db = get_db()
+    user = current_user()
+    pending_count = 0
+    if user and user.is_super_admin:
+        pending_count = db.query(Device).filter_by(status="pending").count()
+    return {"user": user, "pending_devices_count": pending_count}
+
+
+# ---------------------------------------------------------------------------
+# Routes: First-Time Super Admin Setup & Login
+# ---------------------------------------------------------------------------
+@app.route("/setup", methods=["GET", "POST"])
+def setup():
+    db = get_db()
+    if db.query(User).count() > 0:
+        return redirect(url_for("login"))
+    if request.method == "POST":
+        name = request.form.get("name", "").strip() or "Super Admin"
+        email = request.form.get("email", "").strip().lower()
+        pw = request.form.get("password", "")
+        if not email or not password_is_valid(pw):
+            flash("Enter an email and a password with 10+ chars, 1 number, and 1 symbol.", "warn")
+            return render_template("setup.html")
+        admin = User(
+            name=name,
+            email=email,
+            password_hash=generate_password_hash(pw),
+            is_super_admin=True,
+            must_change_password=False,
+            can_search=True,
+            can_edit=True,
+            can_link=True,
+            can_graph=True,
+            can_export=True,
+            last_login_at=utcnow(),
+        )
+        db.add(admin)
+        db.commit()
+        token = secrets.token_hex(24)
+        db.add(Device(user_id=admin.id, device_label="Initial Admin Browser", token=token, status="approved", reviewed_at=utcnow()))
+        db.commit()
+        session.permanent = True
+        session["user_id"] = admin.id
+        session["user_name"] = admin.name
+        session["device_token"] = token
+        log_audit(db, "auth", f"Initial Super Admin account created ({admin.email})", actor=admin.name)
+        flash("Super Admin account created. Public setup is now locked.", "success")
+        return redirect(url_for("dashboard"))
+    return render_template("setup.html")
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    db = get_db()
+    if db.query(User).count() == 0:
+        return redirect(url_for("setup"))
+    if current_user():
+        return redirect(url_for("dashboard"))
+
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()
+        pw = request.form.get("password", "")
+        user = db.query(User).filter_by(email=email).first()
+        if not user or not check_password_hash(user.password_hash, pw):
+            log_audit(db, "auth", f"Failed login attempt for {email or 'unknown'}", actor="Anonymous")
+            flash("Incorrect email or password.", "warn")
+            return render_template("login.html")
+
+        # Device check: auto-approve user's first device; require admin approval for new ones
+        device_token = request.cookies.get("atlas_device_token") or session.get("device_token")
+        device = db.query(Device).filter_by(user_id=user.id, token=device_token).first() if device_token else None
+        if not device:
+            has_any_device = db.query(Device).filter_by(user_id=user.id).count() > 0
+            new_token = secrets.token_hex(24)
+            if not has_any_device or user.is_super_admin:
+                device = Device(user_id=user.id, device_label=request.headers.get("User-Agent", "Browser")[:120], token=new_token, status="approved", reviewed_at=utcnow())
+                db.add(device)
+                db.commit()
+                device_token = new_token
+            else:
+                device = Device(user_id=user.id, device_label=request.headers.get("User-Agent", "New Browser")[:120], token=new_token, status="pending")
+                db.add(device)
+                db.commit()
+                log_audit(db, "device", f"New device approval requested by {user.name}", actor=user.name)
+                flash("This new device needs Super Admin approval before you can log in.", "warn")
+                resp = app.make_response(render_template("login.html"))
+                resp.set_cookie("atlas_device_token", new_token, max_age=60 * 60 * 24 * 365, httponly=True, samesite="Lax")
+                return resp
+        elif device.status != "approved":
+            flash("This device is waiting for approval (or was rejected) by the Super Admin.", "warn")
+            return render_template("login.html")
+
+        user.last_login_at = utcnow()
+        db.commit()
+        session.permanent = bool(request.form.get("remember"))
+        session["user_id"] = user.id
+        session["user_name"] = user.name
+        session["device_token"] = device.token
+        log_audit(db, "auth", "Signed in successfully", actor=user.name)
+
+        resp = redirect(url_for("change_password" if user.must_change_password else "dashboard"))
+        resp.set_cookie("atlas_device_token", device.token, max_age=60 * 60 * 24 * 365, httponly=True, samesite="Lax")
+        return resp
+
+    return render_template("login.html")
+
+
+@app.route("/change-password", methods=["GET", "POST"])
+@login_required
+def change_password():
+    db = get_db()
+    user = current_user()
+    if request.method == "POST":
+        new_pw = request.form.get("new_password", "")
+        if not password_is_valid(new_pw):
+            flash("Password needs at least 10 characters, 1 number, and 1 special character.", "warn")
+            return render_template("change_password.html")
+        user.password_hash = generate_password_hash(new_pw)
+        user.must_change_password = False
+        db.commit()
+        log_audit(db, "auth", "Updated temporary password")
+        flash("Password updated! Welcome to ATLAS.", "success")
+        return redirect(url_for("dashboard"))
+    return render_template("change_password.html")
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    if session.get("user_name"):
+        log_audit(get_db(), "auth", "Signed out")
+    session.clear()
+    return redirect(url_for("login"))
+
+
+# ---------------------------------------------------------------------------
+# Route: Dashboard
+# ---------------------------------------------------------------------------
+@app.route("/")
+@login_required
+def dashboard():
+    db = get_db()
+    stats = {
+        "people": db.query(Person).count(),
+        "linked": db.query(PersonAccount).count(),
+        "accounts": db.query(ExternalAccount).count(),
+        "edges": db.query(AccountRelationship).count(),
+        "members": db.query(User).count(),
+        "pending_devices": db.query(Device).filter_by(status="pending").count(),
+    }
+    recent = db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(8).all()
+    return render_template("dashboard.html", stats=stats, recent=recent)
+
+
+# ---------------------------------------------------------------------------
+# Routes: Person Search & Profile + Linked Accounts
+# ---------------------------------------------------------------------------
+@app.route("/people")
+@login_required
+@perm_required("can_search")
+def people():
+    db = get_db()
+    q = request.args.get("q", "").strip()
+    flt = request.args.get("filter", "all")
+    query = db.query(Person)
+    if q:
+        like = f"%{q}%"
+        acct_person_ids = (
+            db.query(PersonAccount.person_id)
+            .join(ExternalAccount)
+            .filter(or_(ExternalAccount.current_username.ilike(like), ExternalAccount.external_id.ilike(like)))
+            .subquery()
+        )
+        query = query.filter(
+            or_(
+                Person.name.ilike(like),
+                Person.code.ilike(like),
+                Person.region.ilike(like),
+                Person.id.in_(acct_person_ids),
+            )
+        )
+        log_audit(db, "search", f"Searched people for '{q}'")
+    if flt == "flagged":
+        query = query.filter_by(status="flagged")
+    elif flt == "linked":
+        linked_ids = db.query(PersonAccount.person_id).distinct().subquery()
+        query = query.filter(Person.id.in_(linked_ids))
+
+    rows = query.order_by(Person.id.desc()).limit(100).all()
+    selected_id = request.args.get("id", type=int)
+    selected = db.get(Person, selected_id) if selected_id else (rows[0] if rows else None)
+    return render_template("people.html", people=rows, selected=selected, q=q, flt=flt)
+
+
+@app.route("/people/create", methods=["POST"])
+@login_required
+@perm_required("can_edit")
+def create_person():
+    db = get_db()
+    name = request.form.get("name", "").strip()
+    region = request.form.get("region", "").strip()
+    tag = request.form.get("tag", "Active").strip()
+    summary = request.form.get("summary", "").strip()
+    if not name:
+        flash("Name is required.", "warn")
+        return redirect(url_for("people"))
+    next_num = db.query(Person).count() + 1001
+    code = f"P-{next_num}"
+    while db.query(Person).filter_by(code=code).first():
+        next_num += 1
+        code = f"P-{next_num}"
+    person = Person(code=code, name=name, region=region, tag=tag, summary=summary)
+    db.add(person)
+    db.commit()
+    log_audit(db, "edit", f"Created person record {code} ({name})")
+    flash(f"Added {name} ({code}).", "success")
+    return redirect(url_for("people", id=person.id))
+
+
+@app.route("/people/<int:person_id>/link", methods=["POST"])
+@login_required
+@perm_required("can_link")
+def link_account(person_id):
+    db = get_db()
+    person = db.get(Person, person_id)
+    if not person:
+        abort(404)
+    platform = request.form.get("platform", "Instagram").strip()
+    username = request.form.get("username", "").strip()
+    external_id = request.form.get("external_id", "").strip()
+    if not username or not external_id:
+        flash("Username and permanent external ID are both required.", "warn")
+        return redirect(url_for("people", id=person.id))
+    if not username.startswith("@"):
+        username = "@" + username
+
+    account = db.query(ExternalAccount).filter_by(external_id=external_id).first()
+    if account:
+        if account.current_username != username:
+            db.add(UsernameHistory(account_id=account.id, old_username=account.current_username))
+            account.current_username = username
+        account.last_seen = utcnow()
+    else:
+        url_guess = f"https://instagram.com/{username.lstrip('@')}" if platform == "Instagram" else ""
+        account = ExternalAccount(
+            platform=platform,
+            external_id=external_id,
+            current_username=username,
+            profile_url=url_guess,
+        )
+        db.add(account)
+        db.commit()
+
+    exists = db.query(PersonAccount).filter_by(person_id=person.id, account_id=account.id).first()
+    if not exists:
+        db.add(PersonAccount(person_id=person.id, account_id=account.id, linked_by=session.get("user_name", "Member")))
+        db.commit()
+        log_audit(db, "edit", f"Linked {platform} {username} ({external_id}) to {person.code}")
+        flash(f"Linked {username} to {person.name}.", "success")
+    else:
+        flash("That account is already linked to this person.", "warn")
+    return redirect(url_for("people", id=person.id))
+
+
+@app.route("/people/<int:person_id>/unlink/<int:link_id>", methods=["POST"])
+@login_required
+@perm_required("can_link")
+def unlink_account(person_id, link_id):
+    db = get_db()
+    link = db.query(PersonAccount).filter_by(id=link_id, person_id=person_id).first()
+    if link:
+        uname = link.account.current_username
+        db.delete(link)
+        db.commit()
+        log_audit(db, "edit", f"Unlinked {uname} from person #{person_id}")
+        flash("Account unlinked.", "info")
+    return redirect(url_for("people", id=person_id))
+
+
+# ---------------------------------------------------------------------------
+# Routes: Graph Explorer
+# ---------------------------------------------------------------------------
+@app.route("/graph")
+@login_required
+@perm_required("can_graph")
+def graph():
+    db = get_db()
+    accounts = db.query(ExternalAccount).order_by(ExternalAccount.current_username).all()
+    edges = db.query(AccountRelationship).all()
+    return render_template("graph.html", accounts=accounts, edge_count=len(edges))
+
+
+@app.route("/api/graph")
+@login_required
+@perm_required("can_graph")
+def api_graph():
+    db = get_db()
+    accounts = db.query(ExternalAccount).all()
+    edges = db.query(AccountRelationship).all()
+    nodes = [
+        {
+            "id": a.id,
+            "label": a.current_username,
+            "platform": a.platform,
+            "external_id": a.external_id,
+        }
+        for a in accounts
+    ]
+    links = [
+        {
+            "source": e.source_account_id,
+            "target": e.target_account_id,
+            "relation": e.relation_type,
+        }
+        for e in edges
+    ]
+    return jsonify({"nodes": nodes, "edges": links})
+
+
+@app.route("/graph/connect", methods=["POST"])
+@login_required
+@perm_required("can_link")
+def graph_connect():
+    db = get_db()
+    src = request.form.get("source_id", type=int)
+    tgt = request.form.get("target_id", type=int)
+    rel = request.form.get("relation_type", "follows").strip()
+    if src and tgt and src != tgt:
+        db.add(AccountRelationship(source_account_id=src, target_account_id=tgt, relation_type=rel))
+        db.commit()
+        log_audit(db, "edit", f"Connected account #{src} -> #{tgt} ({rel})")
+        flash("Connection added to graph.", "success")
+    return redirect(url_for("graph"))
+
+
+# ---------------------------------------------------------------------------
+# Routes: Admin Panel (Super Admin Only)
+# ---------------------------------------------------------------------------
+@app.route("/admin")
+@login_required
+@super_admin_required
+def admin():
+    db = get_db()
+    tab = request.args.get("tab", "members")
+    af = request.args.get("af", "all")
+    members = db.query(User).order_by(User.id).all()
+    devices = db.query(Device).order_by(Device.status.asc(), Device.created_at.desc()).all()
+    logs_q = db.query(AuditLog).order_by(AuditLog.created_at.desc())
+    if af != "all":
+        logs_q = logs_q.filter_by(category=af)
+    logs = logs_q.limit(200).all()
+    return render_template("admin.html", tab=tab, af=af, members=members, devices=devices, logs=logs)
+
+
+@app.route("/admin/members/create", methods=["POST"])
+@login_required
+@super_admin_required
+def admin_create_member():
+    db = get_db()
+    name = request.form.get("name", "").strip()
+    email = request.form.get("email", "").strip().lower()
+    if not name or not email:
+        flash("Name and email are required.", "warn")
+        return redirect(url_for("admin", tab="members"))
+    if db.query(User).filter_by(email=email).first():
+        flash("A member with that email already exists.", "warn")
+        return redirect(url_for("admin", tab="members"))
+    temp_pw = generate_temp_password()
+    m = User(
+        name=name,
+        email=email,
+        password_hash=generate_password_hash(temp_pw),
+        is_super_admin=False,
+        must_change_password=True,
+        can_search=True,
+        can_graph=True,
+    )
+    db.add(m)
+    db.commit()
+    log_audit(db, "admin", f"Created member account {name} ({email})")
+    flash(f"Created {name}! Temporary password (share privately): {temp_pw}", "success")
+    return redirect(url_for("admin", tab="members"))
+
+
+@app.route("/admin/members/<int:user_id>/toggle/<perm>", methods=["POST"])
+@login_required
+@super_admin_required
+def admin_toggle_perm(user_id, perm):
+    allowed = {"can_search", "can_edit", "can_link", "can_graph", "can_export"}
+    if perm not in allowed:
+        abort(400)
+    db = get_db()
+    m = db.get(User, user_id)
+    if not m or m.is_super_admin:
+        return redirect(url_for("admin", tab="members"))
+    new_val = not getattr(m, perm)
+    setattr(m, perm, new_val)
+    db.commit()
+    log_audit(db, "admin", f"Set {perm}={new_val} for {m.name}")
+    flash(f"Updated permission for {m.name}.", "success")
+    return redirect(url_for("admin", tab="members"))
+
+
+@app.route("/admin/members/<int:user_id>/reset-password", methods=["POST"])
+@login_required
+@super_admin_required
+def admin_reset_password(user_id):
+    db = get_db()
+    m = db.get(User, user_id)
+    if not m:
+        abort(404)
+    temp_pw = generate_temp_password()
+    m.password_hash = generate_password_hash(temp_pw)
+    m.must_change_password = True
+    db.commit()
+    log_audit(db, "admin", f"Reset password for {m.name}")
+    flash(f"New temporary password for {m.name}: {temp_pw}", "success")
+    return redirect(url_for("admin", tab="members"))
+
+
+@app.route("/admin/devices/<int:device_id>/<action>", methods=["POST"])
+@login_required
+@super_admin_required
+def admin_device_action(device_id, action):
+    if action not in ("approved", "rejected"):
+        abort(400)
+    db = get_db()
+    d = db.get(Device, device_id)
+    if d:
+        d.status = action
+        d.reviewed_at = utcnow()
+        db.commit()
+        log_audit(db, "device", f"{action.title()} device '{d.device_label}' for {d.user.name}")
+        flash(f"Device {action}.", "success")
+    return redirect(url_for("admin", tab="devices"))
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8765)), debug=True)

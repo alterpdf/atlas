@@ -1,0 +1,16 @@
+# Never upload passwords, secret keys, or live databases to GitHub
+.env
+*.db
+*.sqlite
+*.sqlite3
+
+# Python temporary files
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# OS files
+.DS_Store
+Thumbs.db
