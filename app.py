@@ -619,6 +619,7 @@ def people():
         atoll=atoll,
         island=island,
         house=house,
+        atolls=get_cached_atolls(db),
     )
 
 
@@ -706,6 +707,87 @@ def get_family_tree(db, person):
         "children": children,
         "household": household,
     }
+
+
+# ---------------------------------------------------------------------------
+# Cascading Location Dropdown APIs (Atoll -> Island -> House Name)
+# ---------------------------------------------------------------------------
+_loc_cache = {"atolls_ts": 0.0, "atolls": [], "islands": {}}
+
+
+def get_cached_atolls(db):
+    import time
+    now = time.time()
+    if _loc_cache["atolls"] and (now - _loc_cache["atolls_ts"] < 600):
+        return _loc_cache["atolls"]
+    rows = (
+        db.query(Person.atoll)
+        .filter(Person.atoll.isnot(None), Person.atoll != "")
+        .distinct()
+        .order_by(Person.atoll.asc())
+        .all()
+    )
+    vals = [r[0].strip() for r in rows if r[0] and r[0].strip()]
+    vals = sorted(set(vals))
+    _loc_cache["atolls"] = vals
+    _loc_cache["atolls_ts"] = now
+    return vals
+
+
+@app.route("/api/locations/atolls")
+@login_required
+@perm_required("can_search")
+def api_location_atolls():
+    return jsonify(get_cached_atolls(get_db()))
+
+
+@app.route("/api/locations/islands")
+@login_required
+@perm_required("can_search")
+def api_location_islands():
+    import time
+    atoll = request.args.get("atoll", "").strip()
+    if not atoll:
+        return jsonify([])
+    now = time.time()
+    cached = _loc_cache["islands"].get(atoll.lower())
+    if cached and (now - cached["ts"] < 600):
+        return jsonify(cached["vals"])
+    db = get_db()
+    rows = (
+        db.query(Person.island)
+        .filter(Person.atoll == atoll, Person.island.isnot(None), Person.island != "")
+        .distinct()
+        .order_by(Person.island.asc())
+        .all()
+    )
+    vals = sorted({r[0].strip() for r in rows if r[0] and r[0].strip()})
+    _loc_cache["islands"][atoll.lower()] = {"ts": now, "vals": vals}
+    return jsonify(vals)
+
+
+@app.route("/api/locations/houses")
+@login_required
+@perm_required("can_search")
+def api_location_houses():
+    island = request.args.get("island", "").strip()
+    atoll = request.args.get("atoll", "").strip()
+    q = request.args.get("q", "").strip()
+    if not island:
+        return jsonify([])
+    db = get_db()
+    qry = db.query(Person.house_name).filter(
+        Person.island == island,
+        Person.house_name.isnot(None),
+        Person.house_name != "",
+    )
+    if atoll:
+        qry = qry.filter(Person.atoll == atoll)
+    if q:
+        # Prefix match so typing "L" -> starts with L, "Lu" -> starts with Lu, etc.
+        qry = qry.filter(Person.house_name.ilike(f"{q}%"))
+    rows = qry.distinct().order_by(Person.house_name.asc()).limit(40).all()
+    return jsonify([r[0].strip() for r in rows if r[0] and r[0].strip()])
 
 
 @app.route("/api/people/search")

@@ -50,30 +50,61 @@
       </button>
     </div>
 
-    <!-- Collapsible Advanced Search Filters -->
+    <!-- Collapsible Advanced Search Filters (Cascading Atoll -> Island -> Searchable House Name) -->
     <div id="adv-search-panel" class="{% if not adv_open %}hidden{% endif %} glass rounded-xl p-4 space-y-3">
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <!-- 1. Atoll Dropdown -->
         <div>
-          <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Status Filter</label>
-          <select name="filter" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500">
+          <label for="adv-atoll" class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Atoll</label>
+          <select id="adv-atoll" name="atoll" class="w-full h-10 px-3 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 transition-colors">
+            <option value="">Select atoll...</option>
+            {% for a in atolls %}
+              <option value="{{ a }}" {% if atoll == a %}selected{% endif %}>{{ a }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <!-- 2. Island Dropdown (unlocked after Atoll is selected) -->
+        <div>
+          <label for="adv-island" class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Island</label>
+          <select id="adv-island" name="island" data-initial="{{ island }}" {% if not atoll %}disabled{% endif %} class="w-full h-10 px-3 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
+            <option value="">{% if atoll %}Loading islands...{% else %}Select an atoll first{% endif %}</option>
+          </select>
+        </div>
+
+        <!-- 3. Searchable House Name Dropdown (unlocked after Island is selected) -->
+        <div class="relative" id="adv-house-wrap">
+          <label for="adv-house" class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">House Name</label>
+          <div class="relative">
+            <input
+              id="adv-house"
+              name="house"
+              type="text"
+              autocomplete="off"
+              value="{{ house }}"
+              {% if not island %}disabled{% endif %}
+              placeholder="{% if island %}Type house name...{% else %}Select an island first{% endif %}"
+              class="w-full h-10 pl-3 pr-8 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-sky-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            />
+            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          </div>
+          <div
+            id="adv-house-menu"
+            class="hidden absolute left-0 right-0 top-full mt-1 z-30 max-h-56 overflow-y-auto rounded-xl bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.12] shadow-xl shadow-slate-950/15 dark:shadow-black/50 p-1 space-y-0.5"
+          ></div>
+        </div>
+
+        <!-- 4. Status Filter -->
+        <div>
+          <label for="adv-filter" class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Status Filter</label>
+          <select id="adv-filter" name="filter" class="w-full h-10 px-3 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 transition-colors">
             <option value="all" {% if flt == 'all' %}selected{% endif %}>All profiles</option>
             <option value="linked" {% if flt == 'linked' %}selected{% endif %}>Linked accounts only</option>
             <option value="flagged" {% if flt == 'flagged' %}selected{% endif %}>Flagged only</option>
           </select>
         </div>
-        <div>
-          <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Atoll</label>
-          <input name="atoll" value="{{ atoll }}" placeholder="e.g. K, S, HA" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
-        </div>
-        <div>
-          <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Island</label>
-          <input name="island" value="{{ island }}" placeholder="e.g. Male', Hulhumale'" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
-        </div>
-        <div>
-          <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">House Name</label>
-          <input name="house" value="{{ house }}" placeholder="House name" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
-        </div>
       </div>
+
       {% if searched %}
       <div class="flex justify-end">
         <a href="{{ url_for('people') }}" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-sky-500 transition-colors">Clear filters</a>
@@ -195,13 +226,143 @@
 
 <script>
   (function() {
-    const btn = document.getElementById('btn-toggle-adv');
+    const toggleBtn = document.getElementById('btn-toggle-adv');
     const panel = document.getElementById('adv-search-panel');
-    if (btn && panel) {
-      btn.addEventListener('click', () => {
+    const atollSel = document.getElementById('adv-atoll');
+    const islandSel = document.getElementById('adv-island');
+    const houseInp = document.getElementById('adv-house');
+    const houseMenu = document.getElementById('adv-house-menu');
+    const houseWrap = document.getElementById('adv-house-wrap');
+
+    if (toggleBtn && panel) {
+      toggleBtn.addEventListener('click', () => {
         const isHidden = panel.classList.toggle('hidden');
-        btn.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+        toggleBtn.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
       });
+    }
+
+    function resetIsland() {
+      islandSel.innerHTML = '<option value="">Select an atoll first</option>';
+      islandSel.disabled = true;
+    }
+
+    function resetHouse(disable) {
+      houseInp.value = '';
+      houseMenu.classList.add('hidden');
+      houseMenu.innerHTML = '';
+      houseInp.disabled = disable;
+      houseInp.placeholder = disable ? 'Select an island first' : 'Type house name...';
+    }
+
+    async function loadIslands(atoll, preselect) {
+      if (!atoll) {
+        resetIsland();
+        resetHouse(true);
+        return;
+      }
+      islandSel.disabled = true;
+      islandSel.innerHTML = '<option value="">Loading islands...</option>';
+      try {
+        const res = await fetch(`/api/locations/islands?atoll=${encodeURIComponent(atoll)}`);
+        const list = await res.json();
+        if (!list.length) {
+          islandSel.innerHTML = '<option value="">No islands found</option>';
+          resetHouse(true);
+          return;
+        }
+        islandSel.innerHTML = '<option value="">Select island...</option>' +
+          list.map(name => `<option value="${name.replace(/"/g, '&quot;')}">${name.replace(/</g, '&lt;')}</option>`).join('');
+        islandSel.disabled = false;
+        if (preselect) {
+          islandSel.value = preselect;
+          if (islandSel.value === preselect) {
+            houseInp.disabled = false;
+            houseInp.placeholder = 'Type house name...';
+          }
+        }
+      } catch (e) {
+        islandSel.innerHTML = '<option value="">Failed to load</option>';
+      }
+    }
+
+    let houseTimer = null;
+    async function loadHouses(query) {
+      const island = islandSel.value;
+      const atoll = atollSel.value;
+      if (!island) {
+        houseMenu.classList.add('hidden');
+        return;
+      }
+      houseMenu.classList.remove('hidden');
+      houseMenu.innerHTML = '<div class="px-3 py-2 text-[11px] text-slate-400">Searching houses...</div>';
+      try {
+        const url = `/api/locations/houses?atoll=${encodeURIComponent(atoll)}&island=${encodeURIComponent(island)}&q=${encodeURIComponent(query)}`;
+        const res = await fetch(url);
+        const list = await res.json();
+        if (!list.length) {
+          houseMenu.innerHTML = '<div class="px-3 py-2 text-[11px] text-slate-400">No matching houses found.</div>';
+          return;
+        }
+        houseMenu.innerHTML = list.map(name => {
+          const safeAttr = name.replace(/"/g, '&quot;');
+          const safeText = name.replace(/</g, '&lt;');
+          return `<button type="button" data-house="${safeAttr}" class="w-full text-left px-3 py-1.5 rounded-lg text-xs text-slate-700 dark:text-slate-200 hover:bg-sky-500/15 hover:text-sky-700 dark:hover:text-sky-300 transition-colors truncate">${safeText}</button>`;
+        }).join('');
+        houseMenu.querySelectorAll('[data-house]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            houseInp.value = btn.dataset.house;
+            houseMenu.classList.add('hidden');
+          });
+        });
+      } catch (e) {
+        houseMenu.innerHTML = '<div class="px-3 py-2 text-[11px] text-rose-400">Could not load houses.</div>';
+      }
+    }
+
+    if (atollSel) {
+      atollSel.addEventListener('change', () => {
+        resetHouse(true);
+        loadIslands(atollSel.value, '');
+      });
+    }
+
+    if (islandSel) {
+      islandSel.addEventListener('change', () => {
+        if (islandSel.value) {
+          resetHouse(false);
+          houseInp.focus();
+        } else {
+          resetHouse(true);
+        }
+      });
+    }
+
+    if (houseInp) {
+      houseInp.addEventListener('focus', () => {
+        if (!houseInp.disabled) loadHouses(houseInp.value.trim());
+      });
+      houseInp.addEventListener('input', () => {
+        clearTimeout(houseTimer);
+        if (houseInp.disabled) return;
+        const val = houseInp.value.trim();
+        houseTimer = setTimeout(() => loadHouses(val), 120);
+      });
+      houseInp.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') houseMenu.classList.add('hidden');
+      });
+    }
+
+    document.addEventListener('click', (e) => {
+      if (houseWrap && !houseWrap.contains(e.target)) {
+        houseMenu.classList.add('hidden');
+      }
+    });
+
+    // Restore cascading state on page reload after searching
+    const initialAtoll = atollSel ? atollSel.value : '';
+    const initialIsland = islandSel ? (islandSel.dataset.initial || '') : '';
+    if (initialAtoll) {
+      loadIslands(initialAtoll, initialIsland);
     }
   })();
 </script>
