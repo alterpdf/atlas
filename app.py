@@ -492,6 +492,17 @@ def fast_people_count(db):
     return db.query(Person).count()
 
 
+def get_cached_total_people(db):
+    import time
+    now = time.time()
+    if _stats_cache["data"] and (now - _stats_cache["ts"] < 60) and "people" in _stats_cache["data"]:
+        return _stats_cache["data"]["people"]
+    total = fast_people_count(db)
+    _stats_cache["ts"] = now
+    _stats_cache["data"] = {"people": total}
+    return total
+
+
 @app.route("/health")
 def health():
     """Lightweight keep-alive endpoint for uptime pingers (does NOT wake Neon)."""
@@ -513,75 +524,117 @@ def dashboard():
 @perm_required("can_search")
 def people():
     db = get_db()
-    q = request.args.get("q", "").strip()
-    flt = request.args.get("filter", "all")
-    query = db.query(Person)
-    if q:
-        like = f"%{q}%"
-        query = query.filter(
-            or_(
-                Person.name.ilike(like),
-                Person.common_name.ilike(like),
-                Person.nickname.ilike(like),
-                Person.id_card.ilike(like),
-                Person.phone.ilike(like),
-                Person.house_name.ilike(like),
-                Person.island.ilike(like),
-                Person.atoll.ilike(like),
-                Person.district.ilike(like),
-                Person.code.ilike(like),
-                Person.region.ilike(like),
-            )
-        )
-        log_audit(db, "search", f"Searched people for '{q}'")
-    if flt == "flagged":
-        query = query.filter_by(status="flagged")
-    elif flt == "linked":
-        linked_ids = db.query(PersonAccount.person_id).distinct().subquery()
-        query = query.filter(Person.id.in_(linked_ids))
+    # Keep old ?id=<id> links working by redirecting to the separate profile page
+    legacy_id = request.args.get("id", type=int)
+    if legacy_id:
+        return redirect(url_for("person_profile", person_id=legacy_id))
 
-    rows = query.order_by(Person.id.desc()).limit(50).all()
-    if q and len(rows) < 50:
-        like = f"%{q}%"
-        acct_pids = [
-            pid for (pid,) in (
-                db.query(PersonAccount.person_id)
-                .join(ExternalAccount)
-                .filter(or_(ExternalAccount.current_username.ilike(like), ExternalAccount.external_id.ilike(like)))
-                .distinct()
-                .limit(50)
-                .all()
-            )
-        ]
-        existing_ids = {r.id for r in rows}
-        extra_ids = [pid for pid in acct_pids if pid not in existing_ids]
-        if extra_ids:
-            extra_q = db.query(Person).filter(Person.id.in_(extra_ids))
-            if flt == "flagged":
-                extra_q = extra_q.filter_by(status="flagged")
-            rows.extend(extra_q.limit(50 - len(rows)).all())
+    q = request.args.get("q", "").strip()
+    flt = request.args.get("filter", "all").strip()
+    atoll = request.args.get("atoll", "").strip()
+    island = request.args.get("island", "").strip()
+    house = request.args.get("house", "").strip()
+    adv_open = bool(atoll or island or house or flt != "all")
+    searched = bool(q or atoll or island or house or flt != "all")
+    total_people = get_cached_total_people(db)
+
+    rows = []
     link_counts = {}
-    if rows:
-        from sqlalchemy import func
-        ids = [r.id for r in rows]
-        for pid, cnt in (
-            db.query(PersonAccount.person_id, func.count(PersonAccount.id))
-            .filter(PersonAccount.person_id.in_(ids))
-            .group_by(PersonAccount.person_id)
-            .all()
-        ):
-            link_counts[pid] = cnt
-    selected_id = request.args.get("id", type=int)
-    selected = db.get(Person, selected_id) if selected_id else (rows[0] if rows else None)
-    family = get_family_tree(db, selected) if selected else None
+
+    if searched:
+        query = db.query(Person)
+        if q:
+            like = f"%{q}%"
+            query = query.filter(
+                or_(
+                    Person.name.ilike(like),
+                    Person.common_name.ilike(like),
+                    Person.nickname.ilike(like),
+                    Person.id_card.ilike(like),
+                    Person.phone.ilike(like),
+                    Person.house_name.ilike(like),
+                    Person.island.ilike(like),
+                    Person.atoll.ilike(like),
+                    Person.district.ilike(like),
+                    Person.code.ilike(like),
+                    Person.region.ilike(like),
+                )
+            )
+            log_audit(db, "search", f"Searched people for '{q}'")
+        if atoll:
+            query = query.filter(Person.atoll.ilike(f"%{atoll}%"))
+        if island:
+            query = query.filter(Person.island.ilike(f"%{island}%"))
+        if house:
+            query = query.filter(Person.house_name.ilike(f"%{house}%"))
+        if flt == "flagged":
+            query = query.filter_by(status="flagged")
+        elif flt == "linked":
+            linked_ids = db.query(PersonAccount.person_id).distinct().subquery()
+            query = query.filter(Person.id.in_(linked_ids))
+
+        rows = query.order_by(Person.id.desc()).limit(50).all()
+
+        # Check linked social accounts in a separate query so Postgres uses GIN indexes on persons
+        if q and len(rows) < 50 and not (atoll or island or house):
+            like = f"%{q}%"
+            acct_pids = [
+                pid for (pid,) in (
+                    db.query(PersonAccount.person_id)
+                    .join(ExternalAccount)
+                    .filter(or_(ExternalAccount.current_username.ilike(like), ExternalAccount.external_id.ilike(like)))
+                    .distinct()
+                    .limit(50)
+                    .all()
+                )
+            ]
+            existing_ids = {r.id for r in rows}
+            extra_ids = [pid for pid in acct_pids if pid not in existing_ids]
+            if extra_ids:
+                extra_q = db.query(Person).filter(Person.id.in_(extra_ids))
+                if flt == "flagged":
+                    extra_q = extra_q.filter_by(status="flagged")
+                rows.extend(extra_q.limit(50 - len(rows)).all())
+
+        if rows:
+            from sqlalchemy import func
+            ids = [r.id for r in rows]
+            for pid, cnt in (
+                db.query(PersonAccount.person_id, func.count(PersonAccount.id))
+                .filter(PersonAccount.person_id.in_(ids))
+                .group_by(PersonAccount.person_id)
+                .all()
+            ):
+                link_counts[pid] = cnt
+
     return render_template(
         "people.html",
         people=rows,
         link_counts=link_counts,
-        selected=selected,
-        family=family,
+        total_people=total_people,
+        searched=searched,
+        adv_open=adv_open,
         q=q,
         flt=flt,
+        atoll=atoll,
+        island=island,
+        house=house,
+    )
+
+
+@app.route("/people/<int:person_id>")
+@login_required
+@perm_required("can_search")
+def person_profile(person_id):
+    db = get_db()
+    selected = db.get(Person, person_id)
+    if not selected:
+        abort(404)
+    family = get_family_tree(db, selected)
+    return render_template(
+        "person_profile.html",
+        selected=selected,
+        family=family,
     )
 
 
@@ -703,12 +756,12 @@ def add_relative(person_id):
     allowed = {"father", "mother", "spouse", "sibling", "child"}
     if not person or not other_id or other_id == person.id or rel_type not in allowed:
         flash("Pick a valid person and relationship type.", "warn")
-        return redirect(url_for("people", id=person_id))
+        return redirect(url_for("person_profile", person_id=person_id))
 
     other = db.get(Person, other_id)
     if not other:
         flash("Selected relative was not found.", "warn")
-        return redirect(url_for("people", id=person_id))
+        return redirect(url_for("person_profile", person_id=person_id))
 
     # Avoid exact duplicates in either direction
     exists = (
@@ -723,7 +776,7 @@ def add_relative(person_id):
     )
     if exists:
         flash("Those two people are already connected in the family tree.", "warn")
-        return redirect(url_for("people", id=person_id))
+        return redirect(url_for("person_profile", person_id=person_id))
 
     db.add(PersonRelationship(
         person_a_id=other.id,
@@ -735,7 +788,7 @@ def add_relative(person_id):
     db.commit()
     log_audit(db, "edit", f"Linked {other.name} as {rel_type} of {person.name}")
     flash(f"Added {other.name} as {rel_type} of {person.name}.", "success")
-    return redirect(url_for("people", id=person_id))
+    return redirect(url_for("person_profile", person_id=person_id))
 
 
 
@@ -751,7 +804,7 @@ def add_relatives_bulk(person_id):
     allowed = {"father", "mother", "spouse", "sibling", "child"}
     if not person or rel_type not in allowed or not raw_ids:
         flash("Pick a relationship type and at least one person.", "warn")
-        return redirect(url_for("people", id=person_id))
+        return redirect(url_for("person_profile", person_id=person_id))
 
     added = 0
     skipped = 0
@@ -797,7 +850,7 @@ def add_relatives_bulk(person_id):
         flash(msg, "success")
     else:
         flash("Those people were already linked.", "warn")
-    return redirect(url_for("people", id=person_id))
+    return redirect(url_for("person_profile", person_id=person_id))
 
 
 @app.route("/people/<int:person_id>/relative/<int:rel_id>/remove", methods=["POST"])
@@ -811,7 +864,7 @@ def remove_relative(person_id, rel_id):
         db.commit()
         log_audit(db, "edit", f"Removed family link #{rel_id} from person #{person_id}")
         flash("Family link removed.", "info")
-    return redirect(url_for("people", id=person_id))
+    return redirect(url_for("person_profile", person_id=person_id))
 
 
 @app.route("/people/create", methods=["POST"])
@@ -826,7 +879,7 @@ def create_person():
     if not name:
         flash("Name is required.", "warn")
         return redirect(url_for("people"))
-    next_num = db.query(Person).count() + 1001
+    next_num = fast_people_count(db) + 1001
     code = f"P-{next_num}"
     while db.query(Person).filter_by(code=code).first():
         next_num += 1
@@ -836,7 +889,7 @@ def create_person():
     db.commit()
     log_audit(db, "edit", f"Created person record {code} ({name})")
     flash(f"Added {name} ({code}).", "success")
-    return redirect(url_for("people", id=person.id))
+    return redirect(url_for("person_profile", person_id=person.id))
 
 
 @app.route("/people/<int:person_id>/link", methods=["POST"])
@@ -852,7 +905,7 @@ def link_account(person_id):
     external_id = request.form.get("external_id", "").strip()
     if not username or not external_id:
         flash("Username and permanent external ID are both required.", "warn")
-        return redirect(url_for("people", id=person.id))
+        return redirect(url_for("person_profile", person_id=person.id))
     if not username.startswith("@"):
         username = "@" + username
 
@@ -881,7 +934,7 @@ def link_account(person_id):
         flash(f"Linked {username} to {person.name}.", "success")
     else:
         flash("That account is already linked to this person.", "warn")
-    return redirect(url_for("people", id=person.id))
+    return redirect(url_for("person_profile", person_id=person.id))
 
 
 @app.route("/people/<int:person_id>/unlink/<int:link_id>", methods=["POST"])
@@ -896,7 +949,7 @@ def unlink_account(person_id, link_id):
         db.commit()
         log_audit(db, "edit", f"Unlinked {uname} from person #{person_id}")
         flash("Account unlinked.", "info")
-    return redirect(url_for("people", id=person_id))
+    return redirect(url_for("person_profile", person_id=person_id))
 
 
 # ---------------------------------------------------------------------------

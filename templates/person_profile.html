@@ -1,0 +1,404 @@
+{% extends "base.html" %}
+{% block title %}{{ selected.name }} — ATLAS{% endblock %}
+{% block content %}
+<div class="space-y-4">
+  <!-- Top Bar with Back Link -->
+  <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white/85 dark:bg-[#12151C]/85 backdrop-blur-md border border-slate-200/80 dark:border-white/[0.08] ops-reveal" style="--delay: 0ms;">
+    <div class="flex items-center gap-3 min-w-0">
+      <a href="{{ url_for('people') }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/[0.1] border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 transition-colors shrink-0">
+        <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+        <span>Back</span>
+      </a>
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white truncate">{{ selected.name }}</h1>
+          <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 shrink-0">{{ selected.source or selected.tag }}</span>
+        </div>
+        <div class="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">
+          {{ selected.code }}{% if selected.id_card %} · ID: {{ selected.id_card }}{% endif %}{% if selected.atoll or selected.island %} · {{ selected.atoll }} {{ selected.island }}{% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Profile Details & Linked Accounts -->
+  <div class="glass rounded-xl p-5 sm:p-6 space-y-5 ops-reveal" style="--delay: 60ms;">
+    {% set fields = [
+      ('Common Name', selected.common_name),
+      ('Nickname', selected.nickname),
+      ('ID Card', selected.id_card),
+      ('Birthdate', selected.birthdate),
+      ('Sex', selected.sex),
+      ('Phone', selected.phone),
+      ('House Name', selected.house_name),
+      ('Island', selected.island),
+      ('Atoll', selected.atoll),
+      ('District', selected.district),
+      ('Workplace', selected.workplace),
+      ('Father', selected.father),
+      ('Mother', selected.mother),
+      ('Address', selected.address),
+      ('Source', selected.source),
+    ] %}
+    {% set populated = [] %}
+    {% for lbl, val in fields %}{% if val %}{% set _ = populated.append((lbl, val)) %}{% endif %}{% endfor %}
+    {% if populated %}
+    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 pb-4 border-b border-slate-200/80 dark:border-white/[0.08]">
+      {% for lbl, val in populated %}
+      <div class="p-3 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/70 dark:border-white/[0.06]">
+        <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{{ lbl }}</div>
+        <div class="text-xs text-slate-900 dark:text-slate-100 font-medium mt-0.5 break-words">{{ val }}</div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if selected.notes or selected.summary %}
+    <div class="pb-4 border-b border-slate-200/80 dark:border-white/[0.08]">
+      <h3 class="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Notes</h3>
+      <p class="text-xs text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">{{ selected.notes or selected.summary }}</p>
+    </div>
+    {% endif %}
+
+    <!-- Linked Accounts -->
+    <div>
+      <h3 class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white mb-0.5">Linked Accounts</h3>
+      <p class="text-[11px] text-slate-500 dark:text-slate-400 mb-3">Tracked by permanent external ID so handle changes keep history intact.</p>
+
+      <div class="space-y-2 mb-4">
+        {% for link in selected.accounts %}
+          {% set acc = link.account %}
+          <div class="p-3.5 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/70 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/20">{{ acc.platform }}</span>
+                {% if acc.profile_url %}
+                  <a href="{{ acc.profile_url }}" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-slate-900 dark:text-white hover:text-sky-500 transition-colors">{{ acc.current_username }}</a>
+                {% else %}
+                  <span class="text-xs font-semibold text-slate-900 dark:text-white">{{ acc.current_username }}</span>
+                {% endif %}
+              </div>
+              <div class="text-[11px] font-mono text-slate-500 dark:text-slate-400">Permanent ID: {{ acc.external_id }}</div>
+              {% if acc.history %}
+                <div class="text-[11px] text-slate-500">Past handles: {% for h in acc.history %}{{ h.old_username }}{% if not loop.last %}, {% endif %}{% endfor %}</div>
+              {% endif %}
+            </div>
+            <div class="flex items-center gap-2">
+              <a href="{{ url_for('graph') }}" class="px-2.5 py-1 rounded-lg bg-white dark:bg-white/[0.05] text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-white/[0.1] hover:border-sky-500/40 transition-colors">Graph</a>
+              {% if user.is_super_admin or user.can_link %}
+                <form method="post" action="{{ url_for('unlink_account', person_id=selected.id, link_id=link.id) }}">
+                  <button type="submit" class="px-2.5 py-1 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-300 hover:bg-rose-500/15 border border-rose-500/30 transition-colors">Unlink</button>
+                </form>
+              {% endif %}
+            </div>
+          </div>
+        {% else %}
+          <div class="p-5 rounded-xl bg-slate-50/60 dark:bg-[#0B0D11]/40 border border-dashed border-slate-300 dark:border-white/[0.12] text-xs text-slate-500 dark:text-slate-400 text-center">No linked accounts yet.</div>
+        {% endfor %}
+      </div>
+
+      {% if user.is_super_admin or user.can_link %}
+      <form method="post" action="{{ url_for('link_account', person_id=selected.id) }}" class="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-3 border-t border-slate-200/80 dark:border-white/[0.08]">
+        <select name="platform" class="px-2.5 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500">
+          <option>Instagram</option>
+          <option>X</option>
+          <option>Facebook</option>
+          <option>TikTok</option>
+        </select>
+        <input name="username" required placeholder="@username" class="px-2.5 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+        <input name="external_id" required placeholder="Permanent ID" class="px-2.5 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+        <button type="submit" class="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors">Link Account</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- ==================== FAMILY TREE VIEWER ==================== -->
+  <div class="glass rounded-xl p-5 sm:p-6 space-y-5 ops-reveal" style="--delay: 120ms;">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">Family Tree</h3>
+        <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Links are two-way—click any relative to open their profile.</p>
+      </div>
+      {% if user.is_super_admin or user.can_edit %}
+      <button type="button" id="btn-open-rel-modal" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition-colors flex items-center gap-1.5">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+        <span>Add Relative</span>
+      </button>
+      {% endif %}
+    </div>
+
+    {% if family %}
+    <div class="rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/75 border border-slate-200/80 dark:border-white/[0.08] p-5 space-y-4">
+      <!-- PARENTS ROW -->
+      <div class="flex flex-col items-center">
+        <div class="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400 mb-2">Parents</div>
+        <div class="flex flex-wrap justify-center gap-3">
+          {% for item in family.parents %}
+            <div class="relative group px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] hover:border-sky-500/60 transition-colors min-w-[140px] text-center shadow-sm">
+              <a href="{{ url_for('person_profile', person_id=item.person.id) }}" class="block">
+                <div class="text-[10px] text-sky-600 dark:text-sky-400 font-semibold uppercase tracking-wider">{{ item.label }}</div>
+                <div class="text-xs font-semibold text-slate-900 dark:text-white mt-0.5">{{ item.person.name }}</div>
+                <div class="text-[10px] font-mono text-slate-500 mt-0.5 truncate">{{ item.person.island or item.person.code }}</div>
+              </a>
+              {% if user.is_super_admin or user.can_edit %}
+              <form method="post" action="{{ url_for('remove_relative', person_id=selected.id, rel_id=item.rel_id) }}" class="absolute -top-2 -right-2">
+                <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/[0.15] text-[10px] text-slate-700 dark:text-slate-300 hover:bg-rose-600 hover:text-white hover:border-rose-500 leading-none transition-colors">×</button>
+              </form>
+              {% endif %}
+            </div>
+          {% else %}
+            <span class="text-[11px] text-slate-400 dark:text-slate-600 italic">None linked</span>
+          {% endfor %}
+        </div>
+        <div class="w-px h-5 bg-slate-300 dark:bg-white/[0.15] mt-3"></div>
+      </div>
+
+      <!-- CENTER ROW: SPOUSE + SELECTED + SIBLINGS -->
+      <div class="flex flex-wrap items-center justify-center gap-3">
+        {% for item in family.spouses %}
+          <div class="relative px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#12151C] border border-violet-500/40 hover:border-violet-400 transition-colors min-w-[130px] text-center shadow-sm">
+            <a href="{{ url_for('person_profile', person_id=item.person.id) }}" class="block">
+              <div class="text-[10px] text-violet-600 dark:text-violet-300 font-semibold uppercase tracking-wider">Spouse</div>
+              <div class="text-xs font-semibold text-slate-900 dark:text-white mt-0.5">{{ item.person.name }}</div>
+              <div class="text-[10px] font-mono text-slate-500 mt-0.5 truncate">{{ item.person.island or item.person.code }}</div>
+            </a>
+            {% if user.is_super_admin or user.can_edit %}
+            <form method="post" action="{{ url_for('remove_relative', person_id=selected.id, rel_id=item.rel_id) }}" class="absolute -top-2 -right-2">
+              <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/[0.15] text-[10px] text-slate-700 dark:text-slate-300 hover:bg-rose-600 hover:text-white hover:border-rose-500 leading-none transition-colors">×</button>
+            </form>
+            {% endif %}
+          </div>
+          <div class="w-4 h-px bg-violet-500/50 hidden sm:block"></div>
+        {% endfor %}
+
+        <div class="px-4 py-3 rounded-xl bg-sky-500/15 border-2 border-sky-500 min-w-[160px] text-center shadow-md shadow-sky-950/20">
+          <div class="text-[10px] text-sky-600 dark:text-sky-300 font-bold uppercase tracking-wider">Selected</div>
+          <div class="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{{ selected.name }}</div>
+          <div class="text-[10px] font-mono text-slate-600 dark:text-slate-300 mt-0.5">{{ selected.island or selected.code }}</div>
+        </div>
+
+        {% for item in family.siblings %}
+          <div class="w-4 h-px bg-slate-300 dark:bg-white/[0.15] hidden sm:block"></div>
+          <div class="relative px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] hover:border-sky-500/60 transition-colors min-w-[130px] text-center shadow-sm">
+            <a href="{{ url_for('person_profile', person_id=item.person.id) }}" class="block">
+              <div class="text-[10px] text-sky-600 dark:text-sky-400 font-semibold uppercase tracking-wider">Sibling</div>
+              <div class="text-xs font-semibold text-slate-900 dark:text-white mt-0.5">{{ item.person.name }}</div>
+              <div class="text-[10px] font-mono text-slate-500 mt-0.5 truncate">{{ item.person.island or item.person.code }}</div>
+            </a>
+            {% if user.is_super_admin or user.can_edit %}
+            <form method="post" action="{{ url_for('remove_relative', person_id=selected.id, rel_id=item.rel_id) }}" class="absolute -top-2 -right-2">
+              <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/[0.15] text-[10px] text-slate-700 dark:text-slate-300 hover:bg-rose-600 hover:text-white hover:border-rose-500 leading-none transition-colors">×</button>
+            </form>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+
+      <!-- CHILDREN ROW -->
+      <div class="flex flex-col items-center">
+        <div class="w-px h-5 bg-slate-300 dark:bg-white/[0.15] mb-3"></div>
+        <div class="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400 mb-2">Children</div>
+        <div class="flex flex-wrap justify-center gap-3">
+          {% for item in family.children %}
+            <div class="relative px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] hover:border-sky-500/60 transition-colors min-w-[140px] text-center shadow-sm">
+              <a href="{{ url_for('person_profile', person_id=item.person.id) }}" class="block">
+                <div class="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold uppercase tracking-wider">Child</div>
+                <div class="text-xs font-semibold text-slate-900 dark:text-white mt-0.5">{{ item.person.name }}</div>
+                <div class="text-[10px] font-mono text-slate-500 mt-0.5 truncate">{{ item.person.island or item.person.code }}</div>
+              </a>
+              {% if user.is_super_admin or user.can_edit %}
+              <form method="post" action="{{ url_for('remove_relative', person_id=selected.id, rel_id=item.rel_id) }}" class="absolute -top-2 -right-2">
+                <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/[0.15] text-[10px] text-slate-700 dark:text-slate-300 hover:bg-rose-600 hover:text-white hover:border-rose-500 leading-none transition-colors">×</button>
+              </form>
+              {% endif %}
+            </div>
+          {% else %}
+            <span class="text-[11px] text-slate-400 dark:text-slate-600 italic">None linked</span>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <!-- SAME HOUSEHOLD SHORTCUT -->
+    {% if family.household %}
+    <div class="pt-1">
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Same Household Suggestions ({{ selected.house_name }})</div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+        {% for h in family.household %}
+        <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/70 dark:border-white/[0.06]">
+          <a href="{{ url_for('person_profile', person_id=h.id) }}" class="min-w-0">
+            <div class="text-xs font-medium text-slate-900 dark:text-slate-100 truncate hover:text-sky-500 transition-colors">{{ h.name }}</div>
+            <div class="text-[10px] font-mono text-slate-500 truncate">{{ h.id_card or h.code }}{% if h.birthdate %} · {{ h.birthdate }}{% endif %}</div>
+          </a>
+          {% if user.is_super_admin or user.can_edit %}
+          <button type="button" data-quick-link-id="{{ h.id }}" data-quick-link-name="{{ h.name }}" class="px-2.5 py-1 rounded-lg bg-white dark:bg-white/[0.06] hover:bg-sky-600 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:text-white border border-slate-200 dark:border-white/[0.1] hover:border-sky-500 transition-colors shrink-0">
+            + Link
+          </button>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+    {% endif %}
+  </div>
+</div>
+
+<!-- Add Relative Modal (Multi-Select Bulk Linking) -->
+{% if user.is_super_admin or user.can_edit %}
+<div id="rel-modal" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+  <div class="w-full max-w-md rounded-2xl p-6 bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] shadow-2xl space-y-4">
+    <div class="flex items-center justify-between">
+      <h3 class="text-sm font-bold text-slate-900 dark:text-white">Add Relatives for {{ selected.name }}</h3>
+      <button type="button" id="rel-modal-close" class="text-slate-400 hover:text-slate-900 dark:hover:text-white text-lg leading-none">×</button>
+    </div>
+    <form method="post" action="{{ url_for('add_relatives_bulk', person_id=selected.id) }}" class="space-y-3" id="rel-bulk-form">
+      <div>
+        <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">1. They are {{ selected.name }}'s...</label>
+        <select name="relation_type" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500">
+          <option value="sibling">Sibling(s)</option>
+          <option value="child">Child / Children</option>
+          <option value="father">Father</option>
+          <option value="mother">Mother</option>
+          <option value="spouse">Spouse</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">2. Search &amp; click to add one or many people</label>
+        <input id="rel-search-input" type="text" autocomplete="off" placeholder="Search name, ID card, phone, house..." class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+        <div id="rel-search-results" class="mt-1.5 max-h-44 overflow-y-auto space-y-1"></div>
+      </div>
+
+      <div id="rel-selected-wrap" class="hidden space-y-1.5">
+        <div class="text-[11px] font-semibold text-sky-600 dark:text-sky-300">Selected to link (<span id="rel-selected-count">0</span>):</div>
+        <div id="rel-selected-chips" class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded-xl bg-slate-50 dark:bg-[#0B0D11]/70 border border-slate-200 dark:border-white/[0.08]"></div>
+        <div id="rel-hidden-inputs"></div>
+      </div>
+
+      <div>
+        <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Optional note (applies to all selected)</label>
+        <input name="note" type="text" placeholder="e.g. Same family record" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" id="rel-modal-cancel" class="px-3.5 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]">Cancel</button>
+        <button type="submit" id="rel-submit-btn" disabled class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-xs font-semibold text-white transition-colors">Save Links</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  (function() {
+    const modal = document.getElementById('rel-modal');
+    const openBtn = document.getElementById('btn-open-rel-modal');
+    const closeBtn = document.getElementById('rel-modal-close');
+    const cancelBtn = document.getElementById('rel-modal-cancel');
+    const searchInp = document.getElementById('rel-search-input');
+    const resultsEl = document.getElementById('rel-search-results');
+    const selectedWrap = document.getElementById('rel-selected-wrap');
+    const selectedCount = document.getElementById('rel-selected-count');
+    const chipsEl = document.getElementById('rel-selected-chips');
+    const hiddenInputs = document.getElementById('rel-hidden-inputs');
+    const submitBtn = document.getElementById('rel-submit-btn');
+    const excludeId = {{ selected.id }};
+
+    const picked = new Map();
+
+    function renderPicked() {
+      const count = picked.size;
+      selectedCount.textContent = count;
+      selectedWrap.classList.toggle('hidden', count === 0);
+      submitBtn.disabled = count === 0;
+      submitBtn.textContent = count > 1 ? `Save All Links (${count})` : 'Save Link';
+
+      chipsEl.innerHTML = '';
+      hiddenInputs.innerHTML = '';
+      picked.forEach((name, id) => {
+        const chip = document.createElement('span');
+        chip.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-500/35 text-[11px] font-medium text-sky-700 dark:text-sky-200';
+        chip.innerHTML = `<span>${name.replace(/</g, '&lt;')}</span><button type="button" data-unpick="${id}" class="text-sky-500 hover:text-sky-900 dark:hover:text-white leading-none">×</button>`;
+        chipsEl.appendChild(chip);
+
+        const inp = document.createElement('input');
+        inp.type = 'hidden';
+        inp.name = 'other_ids';
+        inp.value = id;
+        hiddenInputs.appendChild(inp);
+      });
+
+      chipsEl.querySelectorAll('[data-unpick]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          picked.delete(btn.dataset.unpick);
+          renderPicked();
+        });
+      });
+    }
+
+    function addPicked(id, name) {
+      picked.set(String(id), name);
+      renderPicked();
+    }
+
+    function openModal() { modal.classList.remove('hidden'); searchInp.focus(); }
+    function closeModal() { modal.classList.add('hidden'); }
+
+    if (openBtn) openBtn.addEventListener('click', () => {
+      picked.clear();
+      renderPicked();
+      searchInp.value = '';
+      resultsEl.innerHTML = '';
+      openModal();
+    });
+    if (closeBtn) closeBtn.addEventListener('click', closeModal);
+    if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+
+    document.querySelectorAll('[data-quick-link-id]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        addPicked(btn.dataset.quickLinkId, btn.dataset.quickLinkName);
+        openModal();
+      });
+    });
+
+    let timer = null;
+    searchInp.addEventListener('input', () => {
+      clearTimeout(timer);
+      const q = searchInp.value.trim();
+      if (q.length < 2) { resultsEl.innerHTML = ''; return; }
+      timer = setTimeout(async () => {
+        const res = await fetch(`/api/people/search?exclude=${excludeId}&q=${encodeURIComponent(q)}`);
+        const list = await res.json();
+        if (!list.length) {
+          resultsEl.innerHTML = '<div class="text-[11px] text-slate-500 px-2 py-1">No matches found.</div>';
+          return;
+        }
+        resultsEl.innerHTML = list.map(p => {
+          const isAdded = picked.has(String(p.id));
+          const meta = [p.id_card || p.code, p.house_name, p.island].filter(Boolean).join(' · ');
+          return `<button type="button" data-pick-id="${p.id}" data-pick-name="${p.name.replace(/"/g, '&quot;')}" class="w-full text-left px-2.5 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 transition-colors ${
+            isAdded ? 'bg-sky-500/15 border-sky-500/40' : 'bg-slate-50 dark:bg-[#0B0D11]/70 hover:bg-slate-100 dark:hover:bg-white/[0.06] border-slate-200 dark:border-white/[0.08]'
+          }">
+            <div class="min-w-0">
+              <div class="text-slate-900 dark:text-slate-100 font-medium truncate">${p.name.replace(/</g, '&lt;')}</div>
+              <div class="text-[10px] font-mono text-slate-500 truncate">${meta}</div>
+            </div>
+            <span class="text-[10px] font-semibold ${isAdded ? 'text-sky-600 dark:text-sky-300' : 'text-slate-500'}">${isAdded ? 'Added ✓' : '+ Add'}</span>
+          </button>`;
+        }).join('');
+        resultsEl.querySelectorAll('[data-pick-id]').forEach(b => {
+          b.addEventListener('click', () => {
+            addPicked(b.dataset.pickId, b.dataset.pickName);
+            const badge = b.querySelector('span');
+            if (badge) { badge.textContent = 'Added ✓'; badge.className = 'text-[10px] font-semibold text-sky-600 dark:text-sky-300'; }
+            b.className = 'w-full text-left px-2.5 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 transition-colors bg-sky-500/15 border-sky-500/40';
+          });
+        });
+      }, 220);
+    });
+  })();
+</script>
+{% endif %}
+{% endblock %}
