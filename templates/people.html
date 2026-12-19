@@ -12,7 +12,7 @@
   <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
     <div class="lg:col-span-4 space-y-3">
       <form method="get" class="glass rounded-2xl p-4 space-y-2.5">
-        <input name="q" value="{{ q }}" placeholder="Search name, ID, region, or @handle..." class="w-full px-3 py-2 rounded-lg text-sm bg-slate-950/70 border border-slate-700 text-slate-100" />
+        <input name="q" value="{{ q }}" placeholder="Name, ID card, phone, house, island..." class="w-full px-3 py-2 rounded-lg text-sm bg-slate-950/70 border border-slate-700 text-slate-100" />
         <div class="flex gap-1.5 text-[11px]">
           <a href="{{ url_for('people', q=q, filter='all') }}" class="px-2.5 py-1 rounded-full {% if flt == 'all' %}bg-blue-600 text-white{% else %}bg-slate-800 text-slate-300{% endif %}">All</a>
           <a href="{{ url_for('people', q=q, filter='linked') }}" class="px-2.5 py-1 rounded-full {% if flt == 'linked' %}bg-blue-600 text-white{% else %}bg-slate-800 text-slate-300{% endif %}">Linked</a>
@@ -26,7 +26,7 @@
         <summary class="text-xs font-medium text-blue-400 cursor-pointer">+ Add Person Record</summary>
         <form method="post" action="{{ url_for('create_person') }}" class="space-y-2.5 mt-3">
           <input name="name" required placeholder="Full name" class="w-full px-3 py-1.5 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
-          <input name="region" placeholder="Island / Region" class="w-full px-3 py-1.5 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
+          <input name="region" placeholder="Atoll / Island" class="w-full px-3 py-1.5 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
           <input name="tag" placeholder="Tag (e.g. Active Case)" class="w-full px-3 py-1.5 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
           <textarea name="summary" rows="2" placeholder="Notes / summary" class="w-full px-3 py-1.5 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100"></textarea>
           <button type="submit" class="w-full py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white">Save Person</button>
@@ -34,19 +34,19 @@
       </details>
       {% endif %}
 
-      <div class="space-y-2">
+      <div class="space-y-2 max-h-[600px] overflow-y-auto pr-1">
         {% for p in people %}
           <a href="{{ url_for('people', id=p.id, q=q, filter=flt) }}" class="block p-3.5 rounded-2xl border transition {% if selected and selected.id == p.id %}bg-blue-600/15 border-blue-500/50{% else %}bg-[#0e1726]/70 border-slate-800 hover:bg-slate-800/60{% endif %}">
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0">
                 <div class="text-sm font-semibold text-white truncate">{{ p.name }}</div>
-                <div class="text-[11px] text-slate-400">{{ p.code }} · {{ p.region or 'No region' }}</div>
+                <div class="text-[11px] text-slate-400 truncate">{{ p.id_card or p.code }} · {{ p.island or p.region or 'No island' }}</div>
               </div>
               <span class="px-2 py-0.5 rounded-full text-[10px] bg-blue-500/15 text-blue-300 border border-blue-500/30">{{ p.accounts | length }}</span>
             </div>
           </a>
         {% else %}
-          <div class="glass rounded-2xl p-5 text-center text-xs text-slate-400">No people yet. Add your first record above.</div>
+          <div class="glass rounded-2xl p-5 text-center text-xs text-slate-400">No matching people found.</div>
         {% endfor %}
       </div>
     </div>
@@ -57,11 +57,49 @@
         <div class="pb-4 border-b border-slate-800">
           <div class="flex flex-wrap items-center gap-2">
             <h2 class="text-xl font-semibold text-white">{{ selected.name }}</h2>
-            <span class="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">{{ selected.tag }}</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">{{ selected.source or selected.tag }}</span>
           </div>
-          <div class="text-xs font-mono text-slate-400 mt-1">{{ selected.code }} · {{ selected.region or 'No region' }}</div>
-          {% if selected.summary %}<p class="text-sm text-slate-300 mt-3">{{ selected.summary }}</p>{% endif %}
+          <div class="text-xs font-mono text-slate-400 mt-1">
+            {{ selected.code }}{% if selected.id_card %} · ID: {{ selected.id_card }}{% endif %}{% if selected.atoll or selected.island %} · {{ selected.atoll }} {{ selected.island }}{% endif %}
+          </div>
         </div>
+
+        {% set fields = [
+          ('Common Name', selected.common_name),
+          ('Nickname', selected.nickname),
+          ('ID Card', selected.id_card),
+          ('Birthdate', selected.birthdate),
+          ('Sex', selected.sex),
+          ('Phone', selected.phone),
+          ('House Name', selected.house_name),
+          ('Island', selected.island),
+          ('Atoll', selected.atoll),
+          ('District', selected.district),
+          ('Workplace', selected.workplace),
+          ('Father', selected.father),
+          ('Mother', selected.mother),
+          ('Address', selected.address),
+          ('Source', selected.source),
+        ] %}
+        {% set populated = [] %}
+        {% for lbl, val in fields %}{% if val %}{% set _ = populated.append((lbl, val)) %}{% endif %}{% endfor %}
+        {% if populated %}
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 pb-4 border-b border-slate-800">
+          {% for lbl, val in populated %}
+          <div class="p-3 rounded-xl bg-slate-900/50 border border-slate-800/80">
+            <div class="text-[10px] uppercase tracking-wider text-slate-500">{{ lbl }}</div>
+            <div class="text-xs text-slate-100 font-medium mt-0.5 break-words">{{ val }}</div>
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        {% if selected.notes or selected.summary %}
+        <div class="pb-4 border-b border-slate-800">
+          <h3 class="text-xs uppercase tracking-wider text-slate-400 mb-1.5">Notes</h3>
+          <p class="text-sm text-slate-300 leading-relaxed whitespace-pre-line">{{ selected.notes or selected.summary }}</p>
+        </div>
+        {% endif %}
 
         <div>
           <h3 class="text-sm font-semibold text-white mb-1">Linked Accounts</h3>

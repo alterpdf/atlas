@@ -7,9 +7,10 @@
     <h1 class="text-2xl font-semibold text-white mt-1">Admin Panel</h1>
   </div>
 
-  <div class="flex gap-1.5 p-1 rounded-xl bg-[#0a1220] border border-slate-800 w-fit text-xs">
+  <div class="flex flex-wrap gap-1.5 p-1 rounded-xl bg-[#0a1220] border border-slate-800 w-fit text-xs">
     <a href="{{ url_for('admin', tab='members') }}" class="px-3.5 py-1.5 rounded-lg {% if tab == 'members' %}bg-blue-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">Team & Permissions</a>
     <a href="{{ url_for('admin', tab='devices') }}" class="px-3.5 py-1.5 rounded-lg {% if tab == 'devices' %}bg-blue-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">Devices</a>
+    <a href="{{ url_for('admin', tab='import') }}" class="px-3.5 py-1.5 rounded-lg {% if tab == 'import' %}bg-blue-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">Import CSV</a>
     <a href="{{ url_for('admin', tab='audit') }}" class="px-3.5 py-1.5 rounded-lg {% if tab == 'audit' %}bg-blue-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">Audit Log</a>
   </div>
 
@@ -44,6 +45,7 @@
       </div>
       {% endfor %}
     </div>
+
   {% elif tab == 'devices' %}
     <div class="glass rounded-2xl p-5 space-y-3">
       {% for d in devices %}
@@ -67,6 +69,159 @@
         <p class="text-xs text-slate-500">No devices registered yet.</p>
       {% endfor %}
     </div>
+
+  {% elif tab == 'import' %}
+    <div class="glass rounded-2xl p-6 space-y-4">
+      <div>
+        <h2 class="text-base font-semibold text-white">Browser CSV Importer (No Software Needed)</h2>
+        <p class="text-xs text-slate-400 mt-1">
+          Your browser reads the file locally and sends it straight to your private Neon database in small batches (1,000 rows at a time), so Render won't time out and the CSV never touches GitHub. Re-running safely skips duplicate IDs.
+        </p>
+      </div>
+
+      <div class="p-4 rounded-xl bg-slate-900/60 border border-dashed border-slate-700 space-y-3">
+        <input id="csv-file-input" type="file" accept=".csv,.tsv,.txt" class="block w-full text-xs text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-blue-600 file:text-white hover:file:bg-blue-500 cursor-pointer" />
+        <div class="flex flex-wrap gap-2">
+          <button id="csv-start-btn" type="button" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white disabled:opacity-50" disabled>Start Import</button>
+          <button id="csv-stop-btn" type="button" class="hidden px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200">Pause / Stop</button>
+        </div>
+      </div>
+
+      <div id="csv-progress-wrap" class="hidden space-y-2">
+        <div class="flex items-center justify-between text-xs text-slate-300">
+          <span id="csv-status-text">Preparing...</span>
+          <span id="csv-pct-text">0%</span>
+        </div>
+        <div class="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden">
+          <div id="csv-progress-bar" class="h-full bg-blue-500 transition-all duration-150" style="width: 0%"></div>
+        </div>
+        <p class="text-[11px] text-slate-500">Keep this browser tab open until it reaches 100%.</p>
+      </div>
+    </div>
+
+    <script>
+      const fileInput = document.getElementById('csv-file-input');
+      const startBtn = document.getElementById('csv-start-btn');
+      const stopBtn = document.getElementById('csv-stop-btn');
+      const wrap = document.getElementById('csv-progress-wrap');
+      const statusText = document.getElementById('csv-status-text');
+      const pctText = document.getElementById('csv-pct-text');
+      const bar = document.getElementById('csv-progress-bar');
+
+      let stopFlag = false;
+
+      fileInput.addEventListener('change', () => {
+        startBtn.disabled = !fileInput.files.length;
+      });
+
+      stopBtn.addEventListener('click', () => {
+        stopFlag = true;
+        statusText.textContent = 'Stopping after current batch...';
+      });
+
+      function parseDelimitedLine(line, delim) {
+        const out = [];
+        let cur = '';
+        let inQuotes = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+              cur += '"';
+              i++;
+            } else {
+              inQuotes = !inQuotes;
+            }
+          } else if (ch === delim && !inQuotes) {
+            out.push(cur);
+            cur = '';
+          } else {
+            cur += ch;
+          }
+        }
+        out.push(cur);
+        return out;
+      }
+
+      startBtn.addEventListener('click', async () => {
+        const file = fileInput.files[0];
+        if (!file) return;
+
+        stopFlag = false;
+        startBtn.disabled = true;
+        stopBtn.classList.remove('hidden');
+        wrap.classList.remove('hidden');
+        statusText.textContent = 'Reading CSV file in your browser...';
+        bar.style.width = '0%';
+        pctText.textContent = '0%';
+
+        try {
+          const text = await file.text();
+          const cleanText = text.replace(/^\uFEFF/, '');
+          const lines = cleanText.split(/\r?\n/).filter(l => l.trim().length > 0);
+          if (lines.length < 2) {
+            statusText.textContent = 'File looks empty or has no data rows.';
+            startBtn.disabled = false;
+            stopBtn.classList.add('hidden');
+            return;
+          }
+
+          const first = lines[0];
+          const delim = (first.split('\t').length > first.split(',').length) ? '\t' : ',';
+          const headers = parseDelimitedLine(first, delim).map(h => h.trim().toLowerCase());
+          const totalRows = lines.length - 1;
+          const batchSize = 1000;
+          let processed = 0;
+
+          for (let start = 1; start < lines.length; start += batchSize) {
+            if (stopFlag) {
+              statusText.textContent = `Paused at ${processed.toLocaleString()} / ${totalRows.toLocaleString()} rows. You can re-run later—duplicates are skipped.`;
+              break;
+            }
+            const end = Math.min(start + batchSize, lines.length);
+            const batch = [];
+            for (let i = start; i < end; i++) {
+              const vals = parseDelimitedLine(lines[i], delim);
+              const obj = {};
+              for (let c = 0; c < headers.length; c++) {
+                obj[headers[c]] = vals[c] !== undefined ? vals[c] : '';
+              }
+              batch.push(obj);
+            }
+
+            const res = await fetch('/admin/import-batch', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ rows: batch })
+            });
+            if (!res.ok) {
+              throw new Error(`Server returned HTTP ${res.status} on batch starting at row ${start}`);
+            }
+
+            processed += batch.length;
+            const pct = Math.round((processed / totalRows) * 100);
+            bar.style.width = `${pct}%`;
+            pctText.textContent = `${pct}%`;
+            statusText.textContent = `Imported ${processed.toLocaleString()} / ${totalRows.toLocaleString()} rows...`;
+          }
+
+          if (!stopFlag) {
+            await fetch('/admin/import-done', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ total: processed })
+            });
+            statusText.textContent = `Done! Processed ${processed.toLocaleString()} rows into Neon.`;
+          }
+        } catch (err) {
+          statusText.textContent = `Error: ${err.message}. You can retry—already imported rows will be skipped.`;
+        } finally {
+          startBtn.disabled = false;
+          stopBtn.classList.add('hidden');
+        }
+      });
+    </script>
+
   {% else %}
     <div class="glass rounded-2xl p-5 space-y-3">
       <div class="flex flex-wrap gap-1.5 text-[11px]">

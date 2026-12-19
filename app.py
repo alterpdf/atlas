@@ -106,6 +106,22 @@ class Person(Base):
     code = Column(String(32), unique=True, nullable=False, index=True)
     name = Column(String(180), nullable=False, index=True)
     region = Column(String(140), default="", nullable=False)
+    nickname = Column(String(140), default="", nullable=False, index=True)
+    common_name = Column(String(180), default="", nullable=False, index=True)
+    birthdate = Column(String(60), default="", nullable=False)
+    id_card = Column(String(80), default="", nullable=False, index=True)
+    phone = Column(String(120), default="", nullable=False, index=True)
+    workplace = Column(String(200), default="", nullable=False)
+    address = Column(Text, default="", nullable=False)
+    father = Column(String(180), default="", nullable=False)
+    mother = Column(String(180), default="", nullable=False)
+    notes = Column(Text, default="", nullable=False)
+    sex = Column(String(40), default="", nullable=False)
+    house_name = Column(String(180), default="", nullable=False, index=True)
+    island = Column(String(140), default="", nullable=False, index=True)
+    source = Column(String(140), default="", nullable=False)
+    atoll = Column(String(100), default="", nullable=False, index=True)
+    district = Column(String(140), default="", nullable=False)
     tag = Column(String(60), default="Active", nullable=False)
     status = Column(String(30), default="verified", nullable=False)  # verified / flagged
     summary = Column(Text, default="", nullable=False)
@@ -171,31 +187,55 @@ Base.metadata.create_all(bind=engine)
 
 
 def run_light_migrations():
-    """Safely add username column if upgrading an older email-based database."""
+    """Safely upgrade older databases without deleting any existing records."""
     from sqlalchemy import inspect, text
     inspector = inspect(engine)
-    if "users" not in inspector.get_table_names():
-        return
-    cols = {c["name"] for c in inspector.get_columns("users")}
-    with engine.begin() as conn:
-        if "username" not in cols:
-            conn.execute(text("ALTER TABLE users ADD COLUMN username VARCHAR(120)"))
-            if "email" in cols:
-                conn.execute(text("UPDATE users SET username = email WHERE username IS NULL"))
-            try:
-                conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users (username)"))
-            except Exception:
-                pass
-        if "email" in cols and not raw_db_url.startswith("sqlite"):
-            try:
-                conn.execute(text("ALTER TABLE users ALTER COLUMN email DROP NOT NULL"))
-            except Exception:
-                pass
+    tables = set(inspector.get_table_names())
+
+    if "users" in tables:
+        ucols = {c["name"] for c in inspector.get_columns("users")}
+        with engine.begin() as conn:
+            if "username" not in ucols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN username VARCHAR(120)"))
+                if "email" in ucols:
+                    conn.execute(text("UPDATE users SET username = email WHERE username IS NULL"))
+                try:
+                    conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users (username)"))
+                except Exception:
+                    pass
+            if "email" in ucols and not raw_db_url.startswith("sqlite"):
+                try:
+                    conn.execute(text("ALTER TABLE users ALTER COLUMN email DROP NOT NULL"))
+                except Exception:
+                    pass
+
+    if "persons" in tables:
+        pcols = {c["name"] for c in inspector.get_columns("persons")}
+        add_cols = [
+            ("nickname", "VARCHAR(140) DEFAULT ''"),
+            ("common_name", "VARCHAR(180) DEFAULT ''"),
+            ("birthdate", "VARCHAR(60) DEFAULT ''"),
+            ("id_card", "VARCHAR(80) DEFAULT ''"),
+            ("phone", "VARCHAR(120) DEFAULT ''"),
+            ("workplace", "VARCHAR(200) DEFAULT ''"),
+            ("address", "TEXT DEFAULT ''"),
+            ("father", "VARCHAR(180) DEFAULT ''"),
+            ("mother", "VARCHAR(180) DEFAULT ''"),
+            ("notes", "TEXT DEFAULT ''"),
+            ("sex", "VARCHAR(40) DEFAULT ''"),
+            ("house_name", "VARCHAR(180) DEFAULT ''"),
+            ("island", "VARCHAR(140) DEFAULT ''"),
+            ("source", "VARCHAR(140) DEFAULT ''"),
+            ("atoll", "VARCHAR(100) DEFAULT ''"),
+            ("district", "VARCHAR(140) DEFAULT ''"),
+        ]
+        with engine.begin() as conn:
+            for col, coltype in add_cols:
+                if col not in pcols:
+                    conn.execute(text(f"ALTER TABLE persons ADD COLUMN {col} {coltype}"))
 
 
 run_light_migrations()
-
-
 # ---------------------------------------------------------------------------
 # Helpers & Security Decorators
 # ---------------------------------------------------------------------------
@@ -437,6 +477,14 @@ def people():
         query = query.filter(
             or_(
                 Person.name.ilike(like),
+                Person.common_name.ilike(like),
+                Person.nickname.ilike(like),
+                Person.id_card.ilike(like),
+                Person.phone.ilike(like),
+                Person.house_name.ilike(like),
+                Person.island.ilike(like),
+                Person.atoll.ilike(like),
+                Person.district.ilike(like),
                 Person.code.ilike(like),
                 Person.region.ilike(like),
                 Person.id.in_(acct_person_ids),
@@ -449,7 +497,7 @@ def people():
         linked_ids = db.query(PersonAccount.person_id).distinct().subquery()
         query = query.filter(Person.id.in_(linked_ids))
 
-    rows = query.order_by(Person.id.desc()).limit(100).all()
+    rows = query.order_by(Person.id.desc()).limit(50).all()
     selected_id = request.args.get("id", type=int)
     selected = db.get(Person, selected_id) if selected_id else (rows[0] if rows else None)
     return render_template("people.html", people=rows, selected=selected, q=q, flt=flt)
@@ -696,6 +744,102 @@ def admin_device_action(device_id, action):
         log_audit(db, "device", f"{action.title()} device '{d.device_label}' for {d.user.name}")
         flash(f"Device {action}.", "success")
     return redirect(url_for("admin", tab="devices"))
+
+
+
+
+@app.route("/admin/import-batch", methods=["POST"])
+@login_required
+@super_admin_required
+def admin_import_batch():
+    """Insert a small batch of CSV person rows from the browser without timing out Render."""
+    from sqlalchemy import text
+    payload = request.get_json(silent=True) or {}
+    rows = payload.get("rows") or []
+    if not rows:
+        return jsonify({"ok": True, "inserted": 0})
+
+    def cv(val, maxlen=None):
+        s = str(val or "").replace("\r", " ").replace("\n", " ").strip()
+        return s[:maxlen] if maxlen else s
+
+    db = get_db()
+    inserted = 0
+    is_sqlite = raw_db_url.startswith("sqlite")
+    sql = (
+        """INSERT OR IGNORE INTO persons
+           (code, name, nickname, common_name, birthdate, id_card, phone, workplace,
+            address, father, mother, notes, sex, house_name, island, source, atoll,
+            district, region, tag, status, summary)
+           VALUES
+           (:code, :name, :nickname, :common_name, :birthdate, :id_card, :phone, :workplace,
+            :address, :father, :mother, :notes, :sex, :house_name, :island, :source, :atoll,
+            :district, :region, :tag, :status, :summary)"""
+        if is_sqlite else
+        """INSERT INTO persons
+           (code, name, nickname, common_name, birthdate, id_card, phone, workplace,
+            address, father, mother, notes, sex, house_name, island, source, atoll,
+            district, region, tag, status, summary)
+           VALUES
+           (:code, :name, :nickname, :common_name, :birthdate, :id_card, :phone, :workplace,
+            :address, :father, :mother, :notes, :sex, :house_name, :island, :source, :atoll,
+            :district, :region, :tag, :status, :summary)
+           ON CONFLICT (code) DO NOTHING"""
+    )
+
+    params = []
+    for i, r in enumerate(rows):
+        raw_id = cv(r.get("id"))
+        if not raw_id:
+            continue
+        code_val = f"CSV-{raw_id}"[:32]
+        name = cv(r.get("name"), 180) or cv(r.get("common_name"), 180) or code_val
+        atoll = cv(r.get("atoll"), 100)
+        island = cv(r.get("island"), 140)
+        region = " · ".join(x for x in [atoll, island] if x)[:140]
+        notes = cv(r.get("notes"))
+        src = cv(r.get("source"), 140)
+        params.append({
+            "code": code_val,
+            "name": name,
+            "nickname": cv(r.get("nickname"), 140),
+            "common_name": cv(r.get("common_name"), 180),
+            "birthdate": cv(r.get("birthdate"), 60),
+            "id_card": cv(r.get("id_card"), 80),
+            "phone": cv(r.get("phone"), 120),
+            "workplace": cv(r.get("workplace"), 200),
+            "address": cv(r.get("address")),
+            "father": cv(r.get("father"), 180),
+            "mother": cv(r.get("mother"), 180),
+            "notes": notes,
+            "sex": cv(r.get("sex"), 40),
+            "house_name": cv(r.get("house_name"), 180),
+            "island": island,
+            "source": src,
+            "atoll": atoll,
+            "district": cv(r.get("district"), 140),
+            "region": region,
+            "tag": src[:60] or "Imported",
+            "status": "verified",
+            "summary": notes,
+        })
+
+    if params:
+        res = db.execute(text(sql), params)
+        db.commit()
+        inserted = res.rowcount if res.rowcount and res.rowcount > 0 else len(params)
+
+    return jsonify({"ok": True, "inserted": inserted})
+
+
+@app.route("/admin/import-done", methods=["POST"])
+@login_required
+@super_admin_required
+def admin_import_done():
+    payload = request.get_json(silent=True) or {}
+    total = int(payload.get("total") or 0)
+    log_audit(get_db(), "admin", f"Completed browser CSV import ({total:,} rows processed)")
+    return jsonify({"ok": True})
 
 
 if __name__ == "__main__":
