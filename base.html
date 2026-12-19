@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}ATLAS{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    body { background: #050a12; color: #e2e8f0; font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; }
+    .glass { background: rgba(14, 23, 38, 0.78); backdrop-filter: blur(12px); border: 1px solid rgba(148, 163, 184, 0.14); }
+  </style>
+</head>
+<body class="min-h-screen bg-[#050a12] text-slate-200">
+  {% if user %}
+  <div class="min-h-screen flex">
+    <aside class="hidden md:flex w-60 flex-col bg-[#0a1220] border-r border-slate-800/80 p-4 sticky top-0 h-screen">
+      <a href="{{ url_for('dashboard') }}" class="flex items-center gap-3 pb-4 mb-3 border-b border-slate-800/80">
+        <svg width="28" height="28" viewBox="0 0 64 64" fill="none">
+          <circle cx="32" cy="32" r="24" stroke="#f8fafc" stroke-width="2" stroke-opacity="0.9"/>
+          <ellipse cx="32" cy="32" rx="11" ry="24" stroke="#f8fafc" stroke-width="1.5" stroke-opacity="0.65"/>
+          <ellipse cx="32" cy="32" rx="24" ry="9" stroke="#f8fafc" stroke-width="1.5" stroke-opacity="0.65"/>
+          <circle cx="32" cy="32" r="3" fill="#f8fafc"/>
+          <circle cx="22.5" cy="23.5" r="2.2" fill="#f8fafc"/>
+          <circle cx="41.5" cy="40.5" r="2.2" fill="#f8fafc"/>
+        </svg>
+        <span class="font-semibold tracking-[0.2em] text-sm text-white">ATLAS</span>
+      </a>
+      <nav class="space-y-1 flex-1 text-sm">
+        <a href="{{ url_for('dashboard') }}" class="block px-3 py-2 rounded-lg {% if request.endpoint == 'dashboard' %}bg-blue-600/20 text-blue-300 border border-blue-500/30{% else %}text-slate-300 hover:bg-slate-800/70{% endif %}">Dashboard</a>
+        {% if user.is_super_admin or user.can_search %}
+        <a href="{{ url_for('people') }}" class="block px-3 py-2 rounded-lg {% if request.endpoint == 'people' %}bg-blue-600/20 text-blue-300 border border-blue-500/30{% else %}text-slate-300 hover:bg-slate-800/70{% endif %}">Person Search & Profile</a>
+        {% endif %}
+        {% if user.is_super_admin or user.can_graph %}
+        <a href="{{ url_for('graph') }}" class="block px-3 py-2 rounded-lg {% if request.endpoint == 'graph' %}bg-blue-600/20 text-blue-300 border border-blue-500/30{% else %}text-slate-300 hover:bg-slate-800/70{% endif %}">Graph Explorer</a>
+        {% endif %}
+        {% if user.is_super_admin %}
+        <a href="{{ url_for('admin') }}" class="flex items-center justify-between px-3 py-2 rounded-lg {% if request.endpoint == 'admin' %}bg-blue-600/20 text-blue-300 border border-blue-500/30{% else %}text-slate-300 hover:bg-slate-800/70{% endif %}">
+          <span>Admin Panel</span>
+          {% if pending_devices_count > 0 %}
+          <span class="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">{{ pending_devices_count }}</span>
+          {% endif %}
+        </a>
+        {% endif %}
+      </nav>
+      <div class="pt-3 border-t border-slate-800/80 space-y-2">
+        <div class="text-xs px-2">
+          <div class="font-medium text-white truncate">{{ user.name }}</div>
+          <div class="text-slate-500 truncate">{{ 'Super Admin' if user.is_super_admin else 'Member' }}</div>
+        </div>
+        <form method="post" action="{{ url_for('logout') }}">
+          <button type="submit" class="w-full py-1.5 rounded-lg text-xs text-slate-400 hover:text-white hover:bg-slate-800/70">Sign out</button>
+        </form>
+      </div>
+    </aside>
+
+    <main class="flex-1 min-w-0 p-4 sm:p-6 max-w-6xl mx-auto w-full">
+      <div class="md:hidden flex items-center justify-between pb-3 mb-4 border-b border-slate-800 text-xs">
+        <span class="font-semibold tracking-[0.2em] text-white">ATLAS</span>
+        <div class="flex gap-3">
+          <a href="{{ url_for('dashboard') }}" class="text-slate-300">Home</a>
+          <a href="{{ url_for('people') }}" class="text-slate-300">People</a>
+          <a href="{{ url_for('graph') }}" class="text-slate-300">Graph</a>
+          {% if user.is_super_admin %}<a href="{{ url_for('admin') }}" class="text-blue-400">Admin</a>{% endif %}
+        </div>
+      </div>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <div class="space-y-2 mb-5">
+            {% for cat, msg in messages %}
+              <div class="px-4 py-2.5 rounded-xl text-xs font-medium border {% if cat == 'success' %}bg-emerald-500/10 border-emerald-500/30 text-emerald-200{% elif cat == 'warn' %}bg-amber-500/10 border-amber-500/30 text-amber-200{% else %}bg-blue-500/10 border-blue-500/30 text-blue-200{% endif %}">
+                {{ msg }}
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endwith %}
+
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+  {% else %}
+    {% block auth_content %}{% endblock %}
+  {% endif %}
+</body>
+</html>

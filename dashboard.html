@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — ATLAS{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div class="flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <p class="text-xs text-blue-400 uppercase tracking-wider font-medium">Overview</p>
+      <h1 class="text-2xl font-semibold text-white mt-1">Command Dashboard</h1>
+    </div>
+    <div class="flex gap-2">
+      <a href="{{ url_for('people') }}" class="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium">Search People</a>
+      <a href="{{ url_for('graph') }}" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700">Open Graph</a>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="glass rounded-2xl p-5"><div class="text-xs text-slate-400">People Records</div><div class="text-3xl font-semibold text-white mt-2">{{ stats.people }}</div></div>
+    <div class="glass rounded-2xl p-5"><div class="text-xs text-slate-400">Linked Accounts</div><div class="text-3xl font-semibold text-white mt-2">{{ stats.linked }}</div></div>
+    <div class="glass rounded-2xl p-5"><div class="text-xs text-slate-400">Graph Nodes</div><div class="text-3xl font-semibold text-white mt-2">{{ stats.accounts }}</div><div class="text-[11px] text-slate-500 mt-1">{{ stats.edges }} connections</div></div>
+    <div class="glass rounded-2xl p-5"><div class="text-xs text-slate-400">Team Members</div><div class="text-3xl font-semibold text-white mt-2">{{ stats.members }}</div></div>
+  </div>
+
+  {% if user.is_super_admin and stats.pending_devices > 0 %}
+  <div class="glass rounded-2xl p-4 border-amber-500/40 flex items-center justify-between gap-4">
+    <div class="text-sm text-amber-200">{{ stats.pending_devices }} device request(s) waiting for your approval.</div>
+    <a href="{{ url_for('admin', tab='devices') }}" class="px-3 py-1.5 rounded-lg bg-amber-500/20 text-amber-200 text-xs font-medium border border-amber-500/30">Review</a>
+  </div>
+  {% endif %}
+
+  <div class="glass rounded-2xl p-5">
+    <h2 class="text-sm font-semibold text-white mb-3">Recent Activity</h2>
+    <div class="space-y-2">
+      {% for item in recent %}
+        <div class="flex items-start justify-between gap-3 p-3 rounded-xl bg-slate-900/50 border border-slate-800/80 text-xs">
+          <div>
+            <div class="text-slate-200 font-medium">{{ item.action }}</div>
+            <div class="text-slate-500 mt-0.5">{{ item.actor_name }} · {{ item.category | upper }}</div>
+          </div>
+          <span class="text-slate-500 whitespace-nowrap">{{ item.created_at.strftime('%Y-%m-%d %H:%M') if item.created_at else '' }}</span>
+        </div>
+      {% else %}
+        <p class="text-xs text-slate-500">No activity recorded yet.</p>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}
