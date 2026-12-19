@@ -831,8 +831,28 @@ def remove_phone(person_id, phone_id):
     return redirect(url_for("person_phones", person_id=person_id))
 
 
+def _extract_year(bday: str):
+    if not bday:
+        return None
+    m = re.search(r"\b(19\d{2}|20\d{2})\b", str(bday))
+    return int(m.group(1)) if m else None
+
+
+def _norm_name(val: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (val or "").lower()).strip()
+
+
+def _parent_label_from_sex(sex: str) -> str:
+    s = (sex or "").strip().lower()
+    if s.startswith("m"):
+        return "Father"
+    if s.startswith("f"):
+        return "Mother"
+    return "Parent"
+
+
 def get_family_tree(db, person):
-    """Build two-way family tree groups + same-household suggestions."""
+    """Build two-way family tree groups + smart ranked same-address suggestions."""
     rels = (
         db.query(PersonRelationship)
         .filter(
@@ -856,7 +876,6 @@ def get_family_tree(db, person):
 
     for r in rels:
         if r.person_b_id == person.id:
-            # person_a IS r.relation_type OF person (person_b)
             other = r.person_a
             if r.relation_type == "father":
                 add_unique(parents, other, "Father", r.id, r.note)
@@ -869,18 +888,18 @@ def get_family_tree(db, person):
             elif r.relation_type == "sibling":
                 add_unique(siblings, other, "Sibling", r.id, r.note)
         else:
-            # person IS r.relation_type OF person_b (other)
             other = r.person_b
             if r.relation_type in ("father", "mother"):
                 add_unique(children, other, "Child", r.id, r.note)
             elif r.relation_type == "child":
-                add_unique(parents, other, "Parent", r.id, r.note)
+                add_unique(parents, other, _parent_label_from_sex(other.sex), r.id, r.note)
             elif r.relation_type == "spouse":
                 add_unique(spouses, other, "Spouse", r.id, r.note)
             elif r.relation_type == "sibling":
                 add_unique(siblings, other, "Sibling", r.id, r.note)
 
-    household = []
+    # Smart same-address / same-household suggestions
+    candidates = []
     if person.house_name:
         hq = db.query(Person).filter(
             Person.house_name == person.house_name,
@@ -888,9 +907,62 @@ def get_family_tree(db, person):
         )
         if person.island:
             hq = hq.filter(Person.island == person.island)
-        for h in hq.limit(12).all():
-            if h.id not in seen_ids:
-                household.append(h)
+        candidates = hq.limit(45).all()
+    elif person.address:
+        candidates = (
+            db.query(Person)
+            .filter(Person.address == person.address, Person.id != person.id)
+            .limit(45)
+            .all()
+        )
+
+    p_year = _extract_year(person.birthdate)
+    p_father = _norm_name(person.father)
+    p_mother = _norm_name(person.mother)
+
+    household = []
+    for h in candidates:
+        if h.id in seen_ids:
+            continue
+        h_name = _norm_name(h.name)
+        h_common = _norm_name(h.common_name)
+        h_father = _norm_name(h.father)
+        h_mother = _norm_name(h.mother)
+        h_year = _extract_year(h.birthdate)
+
+        diff = (p_year - h_year) if (p_year and h_year) else None
+        age_tag = f"{diff:+d}y" if diff is not None else ""
+
+        hint = ""
+        score = 0
+        if p_father and (p_father in h_name or p_father in h_common):
+            hint = "Likely Father"
+            score = 100
+        elif p_mother and (p_mother in h_name or p_mother in h_common):
+            hint = "Likely Mother"
+            score = 100
+        elif (p_father and h_father and p_father == h_father) or (p_mother and h_mother and p_mother == h_mother):
+            hint = "Likely Sibling"
+            score = 80
+        elif diff is not None and diff >= 18:
+            hint = "Likely Parent"
+            score = 50
+        elif diff is not None and diff <= -18:
+            hint = "Likely Child"
+            score = 45
+        elif diff is not None and abs(diff) <= 15:
+            hint = "Peer / Sibling"
+            score = 30
+
+        household.append({
+            "person": h,
+            "hint": hint,
+            "age_tag": age_tag,
+            "birth_year": h_year or 9999,
+            "score": score,
+        })
+
+    household.sort(key=lambda x: (-x["score"], x["birth_year"], x["person"].name.lower()))
 
     return {
         "parents": parents,
@@ -1013,9 +1085,121 @@ def api_people_search():
             "id_card": p.id_card,
             "house_name": p.house_name,
             "island": p.island,
+            "sex": p.sex,
+            "birthdate": p.birthdate,
         }
         for p in rows
     ])
+
+
+def _rel_exists(db, id_a: int, id_b: int) -> bool:
+    return (
+        db.query(PersonRelationship)
+        .filter(
+            or_(
+                (PersonRelationship.person_a_id == id_a) & (PersonRelationship.person_b_id == id_b),
+                (PersonRelationship.person_a_id == id_b) & (PersonRelationship.person_b_id == id_a),
+            )
+        )
+        .first()
+        is not None
+    )
+
+
+@app.route("/api/people/<int:person_id>/relative/add", methods=["POST"])
+@login_required
+@perm_required("can_edit")
+def api_add_relative(person_id):
+    db = get_db()
+    person = db.get(Person, person_id)
+    if not person:
+        return jsonify({"ok": False, "error": "Person not found."}), 404
+
+    payload = request.get_json(silent=True) or {}
+    try:
+        other_id = int(payload.get("other_id") or 0)
+    except (TypeError, ValueError):
+        other_id = 0
+    raw_type = str(payload.get("relation_type") or "").strip().lower()
+    note = str(payload.get("note") or "").strip()[:255]
+    auto_prop = bool(payload.get("auto_propagate", False))
+
+    allowed = {"parent", "father", "mother", "spouse", "sibling", "child"}
+    if not other_id or other_id == person.id or raw_type not in allowed:
+        return jsonify({"ok": False, "error": "Invalid person or relationship type."}), 400
+
+    other = db.get(Person, other_id)
+    if not other:
+        return jsonify({"ok": False, "error": "Selected relative was not found."}), 404
+
+    if _rel_exists(db, other.id, person.id):
+        return jsonify({"ok": False, "error": "Already connected in the family tree."}), 409
+
+    actor = session.get("user_name", "Member")
+    # Resolve generic 'parent' using sex if available
+    if raw_type == "parent":
+        plabel = _parent_label_from_sex(other.sex)
+        if plabel == "Father":
+            rel = PersonRelationship(person_a_id=other.id, person_b_id=person.id, relation_type="father", note=note, created_by=actor)
+            resolved_type = "father"
+        elif plabel == "Mother":
+            rel = PersonRelationship(person_a_id=other.id, person_b_id=person.id, relation_type="mother", note=note, created_by=actor)
+            resolved_type = "mother"
+        else:
+            rel = PersonRelationship(person_a_id=person.id, person_b_id=other.id, relation_type="child", note=note, created_by=actor)
+            resolved_type = "parent"
+    else:
+        rel = PersonRelationship(person_a_id=other.id, person_b_id=person.id, relation_type=raw_type, note=note, created_by=actor)
+        resolved_type = raw_type
+
+    db.add(rel)
+    db.flush()
+
+    propagated = 0
+    if auto_prop:
+        fam = get_family_tree(db, person)
+        if resolved_type == "sibling":
+            # Link existing parents -> new sibling
+            for item in fam["parents"]:
+                par = item["person"]
+                if par.id == other.id or _rel_exists(db, par.id, other.id):
+                    continue
+                plabel = _parent_label_from_sex(par.sex)
+                if plabel in ("Father", "Mother"):
+                    db.add(PersonRelationship(person_a_id=par.id, person_b_id=other.id, relation_type=plabel.lower(), note="Auto-linked via sibling", created_by=actor))
+                else:
+                    db.add(PersonRelationship(person_a_id=other.id, person_b_id=par.id, relation_type="child", note="Auto-linked via sibling", created_by=actor))
+                propagated += 1
+        elif resolved_type in ("father", "mother", "parent"):
+            # Link new parent -> existing siblings
+            for item in fam["siblings"]:
+                sib = item["person"]
+                if sib.id == other.id or _rel_exists(db, other.id, sib.id):
+                    continue
+                if resolved_type in ("father", "mother"):
+                    db.add(PersonRelationship(person_a_id=other.id, person_b_id=sib.id, relation_type=resolved_type, note="Auto-linked via sibling", created_by=actor))
+                else:
+                    db.add(PersonRelationship(person_a_id=sib.id, person_b_id=other.id, relation_type="child", note="Auto-linked via sibling", created_by=actor))
+                propagated += 1
+        elif resolved_type == "child":
+            # Link existing spouses -> new child
+            for item in fam["spouses"]:
+                sp = item["person"]
+                if sp.id == other.id or _rel_exists(db, sp.id, other.id):
+                    continue
+                plabel = _parent_label_from_sex(sp.sex)
+                if plabel in ("Father", "Mother"):
+                    db.add(PersonRelationship(person_a_id=sp.id, person_b_id=other.id, relation_type=plabel.lower(), note="Auto-linked via spouse", created_by=actor))
+                else:
+                    db.add(PersonRelationship(person_a_id=other.id, person_b_id=sp.id, relation_type="child", note="Auto-linked via spouse", created_by=actor))
+                propagated += 1
+
+    db.commit()
+    msg = f"Linked {other.name} as {resolved_type}"
+    if propagated:
+        msg += f" (+{propagated} auto-link{'s' if propagated > 1 else ''})"
+    log_audit(db, "edit", f"{msg} for {person.name}")
+    return jsonify({"ok": True, "message": msg, "relation_type": resolved_type, "propagated": propagated})
 
 
 @app.route("/people/<int:person_id>/relative", methods=["POST"])
