@@ -1,21 +1,15 @@
-# ATLAS v2 — Private Intelligence Platform
+# ATLAS v2 — Private Intelligence Platform (Free & Secure Setup)
 
-This is the working starter app for **ATLAS v2**, built with Python (Flask) and a real database (PostgreSQL when hosted online, or a simple local file if you test on your own computer).
+This starter app runs on **Render** (free website hosting) connected to **Neon** (free PostgreSQL database that doesn't expire after 30 days).
 
-## What's Inside
-- **Login & First-Time Setup** — Password login with encrypted passwords, light/dark login theme, and forced password change for new members.
-- **Dashboard** — Live counts from the database, pending device requests, and recent activity.
-- **Person Search & Profile** — Search people, create records, and link social media accounts using a **permanent external ID** (plus automatic username history if a handle changes).
-- **Graph Explorer** — Interactive visual map of connections between accounts and people, stored in the database.
-- **Admin Panel** — Super Admin only: create member accounts, turn permissions on/off, generate temporary password resets, approve/reject devices, and review the audit log.
-
-## Safety First
-- Never upload real `.env` files, passwords, or `.db` database files to GitHub. The `.gitignore` file helps block them automatically.
+## Safety Rules
+- Never upload `.env` files, passwords, database links, or `.db` files to GitHub.
 - Keep your GitHub repository **Private**.
-- When hosted online, do **not** share the link outside your team.
+- Only share your live link with your 2 teammates.
 
-## Easy Next Step: Putting It Live Online (Render)
-1. Upload these files (unzipped) into your private `atlas-v2` GitHub repository.
-2. Create an account at [render.com](https://render.com) and connect your GitHub account.
-3. Click **New +** → **Blueprint** and pick your `atlas-v2` repository (it reads `render.yaml` automatically).
-4. Once it finishes building, open the link Render gives you. The very first time you open it, you'll create your **Super Admin** account—after that, public signup is permanently locked.
+## Step-by-Step Setup (Free)
+1. **Create a free Neon database:** Go to [neon.com](https://neon.com), sign up (you can use GitHub), create a new project (e.g., `atlas-v2`), and copy the **Connection String** (it starts with `postgresql://`). Keep that link private.
+2. **Upload these files to GitHub:** Unzip this package and upload all files (plus the `templates` folder) to your private `atlas-v2` GitHub repo.
+3. **Connect Render:** Go to [render.com](https://render.com), sign in with GitHub, click **New +** → **Blueprint**, and choose your `atlas-v2` repository.
+4. **Paste your Neon link privately:** When Render asks for `DATABASE_URL`, paste the Neon connection string you copied in Step 1, then click **Apply**.
+5. **Open your live link:** Wait 2–3 minutes for the build to finish, then click the `https://...onrender.com` link at the top of the Render page. You'll see the one-time **Super Admin** setup screen—once you create your account, public signup locks automatically.
