@@ -1,0 +1,627 @@
+{% extends "person_base.html" %}
+{% block profile_content %}
+<style>
+  .ft-grid {
+    background-image: radial-gradient(rgba(56, 189, 248, 0.16) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  html:not(.dark) .ft-grid {
+    background-image: radial-gradient(rgba(14, 165, 233, 0.18) 1px, transparent 1px);
+  }
+  #ft-viewport {
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+  }
+  #ft-viewport.is-dragging {
+    cursor: grabbing;
+  }
+  .ft-node {
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 180ms ease;
+  }
+  .ft-node:hover {
+    transform: translateY(-2px);
+  }
+  .ft-center-glow {
+    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.55), 0 12px 32px -12px rgba(14, 165, 233, 0.45);
+  }
+</style>
+
+{% set n_parents = family.parents | length %}
+{% set n_spouses = family.spouses | length %}
+{% set n_siblings = family.siblings | length %}
+{% set n_children = family.children | length %}
+{% set n_total = n_parents + n_spouses + n_siblings + n_children %}
+
+<div class="glass rounded-xl p-5 sm:p-6 space-y-5 ops-reveal" style="--delay: 80ms;">
+  <!-- Header & Toolbar -->
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h2 class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white flex items-center gap-2">
+        <i data-lucide="git-fork" class="w-4 h-4 text-sky-500"></i>
+        <span>Family Tree</span>
+      </h2>
+      <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Drag to pan, zoom to inspect, click any card to open their profile.</p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <!-- Zoom Controls -->
+      <div class="inline-flex items-center rounded-xl bg-slate-100 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] p-0.5 text-xs">
+        <button type="button" id="ft-zoom-out" title="Zoom out" class="w-7 h-7 flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/[0.08] transition-colors">
+          <i data-lucide="minus" class="w-3.5 h-3.5"></i>
+        </button>
+        <span id="ft-zoom-label" class="px-2 font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-200 min-w-[46px] text-center">100%</span>
+        <button type="button" id="ft-zoom-in" title="Zoom in" class="w-7 h-7 flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/[0.08] transition-colors">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+        </button>
+        <button type="button" id="ft-zoom-reset" title="Reset view" class="px-2 h-7 flex items-center gap-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/[0.08] border-l border-slate-200/80 dark:border-white/[0.08] ml-0.5 transition-colors">
+          <i data-lucide="maximize-2" class="w-3 h-3"></i>
+          <span class="hidden sm:inline">Center</span>
+        </button>
+      </div>
+
+      {% if user.is_super_admin or user.can_edit %}
+      <button type="button" id="btn-open-rel-modal" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition-colors inline-flex items-center gap-1.5 shadow-sm shadow-sky-600/25">
+        <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
+        <span>Add Relative</span>
+      </button>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Stats Strip -->
+  <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+    <div class="px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/70 dark:border-white/[0.06] flex items-center justify-between">
+      <span class="text-[10px] font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">Parents</span>
+      <span class="text-sm font-extrabold font-mono text-slate-900 dark:text-white">{{ n_parents }}</span>
+    </div>
+    <div class="px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/70 dark:border-white/[0.06] flex items-center justify-between">
+      <span class="text-[10px] font-semibold uppercase tracking-wider text-violet-600 dark:text-violet-400">Spouses</span>
+      <span class="text-sm font-extrabold font-mono text-slate-900 dark:text-white">{{ n_spouses }}</span>
+    </div>
+    <div class="px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/70 dark:border-white/[0.06] flex items-center justify-between">
+      <span class="text-[10px] font-semibold uppercase tracking-wider text-cyan-600 dark:text-cyan-400">Siblings</span>
+      <span class="text-sm font-extrabold font-mono text-slate-900 dark:text-white">{{ n_siblings }}</span>
+    </div>
+    <div class="px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/70 dark:border-white/[0.06] flex items-center justify-between">
+      <span class="text-[10px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Children</span>
+      <span class="text-sm font-extrabold font-mono text-slate-900 dark:text-white">{{ n_children }}</span>
+    </div>
+    <div class="col-span-2 sm:col-span-1 px-3 py-2 rounded-xl bg-sky-500/10 border border-sky-500/25 flex items-center justify-between">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">Total</span>
+      <span class="text-sm font-extrabold font-mono text-sky-700 dark:text-sky-200">{{ n_total }}</span>
+    </div>
+  </div>
+
+  <!-- Interactive Generational Canvas -->
+  <div id="ft-viewport" class="relative w-full min-h-[460px] rounded-2xl bg-slate-50/95 dark:bg-[#080A0F]/90 border border-slate-200/80 dark:border-white/[0.08] overflow-hidden ft-grid">
+    <!-- Subtle Legend -->
+    <div class="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/80 dark:bg-[#12151C]/80 backdrop-blur-md border border-slate-200/80 dark:border-white/[0.08] text-[10px] font-semibold text-slate-600 dark:text-slate-300 pointer-events-none">
+      <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-500"></span>Parents</span>
+      <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-violet-500"></span>Spouse</span>
+      <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-cyan-500"></span>Sibling</span>
+      <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>Child</span>
+    </div>
+
+    <!-- Pan/Zoom Stage -->
+    <div id="ft-stage" class="relative w-full min-h-[460px] flex items-center justify-center p-10 origin-center">
+      <!-- Dynamic SVG Connection Layer -->
+      <svg id="ft-svg" class="absolute inset-0 w-full h-full pointer-events-none overflow-visible z-0"></svg>
+
+      <!-- Tree Layout Rows -->
+      <div id="ft-tree" class="relative z-10 flex flex-col items-center gap-14">
+
+        <!-- GENERATION 1: PARENTS -->
+        <div class="flex flex-col items-center gap-2.5">
+          <div class="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 dark:text-slate-500">Parents</div>
+          <div class="flex flex-wrap justify-center gap-5">
+            {% for item in family.parents %}
+            {% set p_init = ((item.person.name.split()[0][:1] if item.person.name else 'P') ~ (item.person.name.split()[1][:1] if item.person.name and item.person.name.split()|length > 1 else '')) | upper %}
+            <div data-node-role="parent" class="ft-node group relative w-[188px] rounded-2xl bg-white dark:bg-[#12151C] border border-sky-500/35 hover:border-sky-400 shadow-lg shadow-slate-950/5 dark:shadow-black/40 p-3">
+              <a href="{{ url_for('person_profile', person_id=item.person.id) }}" class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-600 dark:text-sky-300 text-xs font-extrabold flex items-center justify-center shrink-0">{{ p_init }}</div>
+                <div class="min-w-0 text-left">
+                  <div class="text-[9px] font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">{{ item.label }}</div>
+                  <div class="text-xs font-bold text-slate-900 dark:text-white truncate">{{ item.person.name }}</div>
+                  <div class="text-[10px] font-mono text-slate-500 truncate">{{ item.person.house_name or item.person.island or item.person.code }}</div>
+                </div>
+              </a>
+              {% if item.note %}
+              <div class="mt-2 pt-1.5 border-t border-slate-100 dark:border-white/[0.06] text-[10px] text-slate-500 truncate" title="{{ item.note }}">{{ item.note }}</div>
+              {% endif %}
+              <a href="{{ url_for('person_family', person_id=item.person.id) }}" title="Explore {{ item.person.name }}'s tree" class="opacity-0 group-hover:opacity-100 absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-sky-600 text-white text-[9px] font-bold shadow transition-opacity whitespace-nowrap">
+                View Tree →
+              </a>
+              {% if user.is_super_admin or user.can_edit %}
+              <form method="post" action="{{ url_for('remove_relative', person_id=selected.id, rel_id=item.rel_id) }}" class="absolute -top-2 -right-2">
+                <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/[0.15] text-[10px] text-slate-700 dark:text-slate-300 hover:bg-rose-600 hover:text-white hover:border-rose-500 leading-none transition-colors shadow">×</button>
+              </form>
+              {% endif %}
+            </div>
+            {% else %}
+            <div class="px-4 py-2.5 rounded-xl border border-dashed border-slate-300 dark:border-white/[0.12] text-[11px] text-slate-400 dark:text-slate-500 italic">No parents linked</div>
+            {% endfor %}
+          </div>
+        </div>
+
+        <!-- GENERATION 2: SPOUSES + SELECTED + SIBLINGS -->
+        <div class="flex flex-wrap items-center justify-center gap-6">
+          <!-- Spouses -->
+          {% for item in family.spouses %}
+          {% set s_init = ((item.person.name.split()[0][:1] if item.person.name else 'S') ~ (item.person.name.split()[1][:1] if item.person.name and item.person.name.split()|length > 1 else '')) | upper %}
+          <div data-node-role="spouse" class="ft-node group relative w-[184px] rounded-2xl bg-white dark:bg-[#12151C] border border-violet-500/45 hover:border-violet-400 shadow-lg shadow-violet-950/10 dark:shadow-black/40 p-3">
+            <a href="{{ url_for('person_profile', person_id=item.person.id) }}" class="flex items-center gap-2.5 min-w-0">
+              <div class="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-500/35 text-violet-600 dark:text-violet-300 text-xs font-extrabold flex items-center justify-center shrink-0">{{ s_init }}</div>
+              <div class="min-w-0 text-left">
+                <div class="text-[9px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-400">Spouse</div>
+                <div class="text-xs font-bold text-slate-900 dark:text-white truncate">{{ item.person.name }}</div>
+                <div class="text-[10px] font-mono text-slate-500 truncate">{{ item.person.house_name or item.person.island or item.person.code }}</div>
+              </div>
+            </a>
+            {% if item.note %}
+            <div class="mt-2 pt-1.5 border-t border-slate-100 dark:border-white/[0.06] text-[10px] text-slate-500 truncate" title="{{ item.note }}">{{ item.note }}</div>
+            {% endif %}
+            <a href="{{ url_for('person_family', person_id=item.person.id) }}" title="Explore {{ item.person.name }}'s tree" class="opacity-0 group-hover:opacity-100 absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-violet-600 text-white text-[9px] font-bold shadow transition-opacity whitespace-nowrap">
+              View Tree →
+            </a>
+            {% if user.is_super_admin or user.can_edit %}
+            <form method="post" action="{{ url_for('remove_relative', person_id=selected.id, rel_id=item.rel_id) }}" class="absolute -top-2 -right-2">
+              <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/[0.15] text-[10px] text-slate-700 dark:text-slate-300 hover:bg-rose-600 hover:text-white hover:border-rose-500 leading-none transition-colors shadow">×</button>
+            </form>
+            {% endif %}
+          </div>
+          {% endfor %}
+
+          <!-- FOCAL SELECTED PERSON -->
+          {% set sel_init = ((selected.name.split()[0][:1] if selected.name else 'P') ~ (selected.name.split()[1][:1] if selected.name and selected.name.split()|length > 1 else '')) | upper %}
+          <div id="ft-center-node" data-node-role="center" class="relative w-[220px] rounded-2xl bg-gradient-to-br from-sky-500/20 via-white to-cyan-500/10 dark:from-sky-500/20 dark:via-[#121826] dark:to-cyan-500/10 border-2 border-sky-500 ft-center-glow p-4">
+            <div class="flex items-center gap-3">
+              <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-sky-500 to-cyan-600 text-white text-sm font-extrabold flex items-center justify-center shrink-0 shadow-md shadow-sky-500/30">{{ sel_init }}</div>
+              <div class="min-w-0 text-left">
+                <div class="text-[9px] font-bold uppercase tracking-[0.16em] text-sky-600 dark:text-sky-300">Selected Profile</div>
+                <div class="text-sm font-extrabold text-slate-900 dark:text-white leading-tight truncate">{{ selected.name }}</div>
+                <div class="text-[10px] font-mono text-slate-600 dark:text-slate-300 truncate mt-0.5">{{ selected.island or selected.code }}</div>
+              </div>
+            </div>
+            {% if selected.id_card or selected.house_name %}
+            <div class="mt-2.5 pt-2 border-t border-sky-500/20 flex items-center justify-between gap-2 text-[10px] font-mono text-slate-600 dark:text-slate-300">
+              <span class="truncate">{{ selected.house_name or selected.code }}</span>
+              {% if selected.id_card %}<span class="shrink-0 opacity-80">{{ selected.id_card }}</span>{% endif %}
+            </div>
+            {% endif %}
+          </div>
+
+          <!-- Siblings -->
+          {% for item in family.siblings %}
+          {% set b_init = ((item.person.name.split()[0][:1] if item.person.name else 'B') ~ (item.person.name.split()[1][:1] if item.person.name and item.person.name.split()|length > 1 else '')) | upper %}
+          <div data-node-role="sibling" class="ft-node group relative w-[180px] rounded-2xl bg-white dark:bg-[#12151C] border border-cyan-500/35 hover:border-cyan-400 shadow-lg shadow-slate-950/5 dark:shadow-black/40 p-3">
+            <a href="{{ url_for('person_profile', person_id=item.person.id) }}" class="flex items-center gap-2.5 min-w-0">
+              <div class="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300 text-xs font-extrabold flex items-center justify-center shrink-0">{{ b_init }}</div>
+              <div class="min-w-0 text-left">
+                <div class="text-[9px] font-bold uppercase tracking-wider text-cyan-600 dark:text-cyan-400">Sibling</div>
+                <div class="text-xs font-bold text-slate-900 dark:text-white truncate">{{ item.person.name }}</div>
+                <div class="text-[10px] font-mono text-slate-500 truncate">{{ item.person.house_name or item.person.island or item.person.code }}</div>
+              </div>
+            </a>
+            {% if item.note %}
+            <div class="mt-2 pt-1.5 border-t border-slate-100 dark:border-white/[0.06] text-[10px] text-slate-500 truncate" title="{{ item.note }}">{{ item.note }}</div>
+            {% endif %}
+            <a href="{{ url_for('person_family', person_id=item.person.id) }}" title="Explore {{ item.person.name }}'s tree" class="opacity-0 group-hover:opacity-100 absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-cyan-600 text-white text-[9px] font-bold shadow transition-opacity whitespace-nowrap">
+              View Tree →
+            </a>
+            {% if user.is_super_admin or user.can_edit %}
+            <form method="post" action="{{ url_for('remove_relative', person_id=selected.id, rel_id=item.rel_id) }}" class="absolute -top-2 -right-2">
+              <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/[0.15] text-[10px] text-slate-700 dark:text-slate-300 hover:bg-rose-600 hover:text-white hover:border-rose-500 leading-none transition-colors shadow">×</button>
+            </form>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+
+        <!-- GENERATION 3: CHILDREN -->
+        <div class="flex flex-col items-center gap-2.5">
+          <div class="flex flex-wrap justify-center gap-5">
+            {% for item in family.children %}
+            {% set c_init = ((item.person.name.split()[0][:1] if item.person.name else 'C') ~ (item.person.name.split()[1][:1] if item.person.name and item.person.name.split()|length > 1 else '')) | upper %}
+            <div data-node-role="child" class="ft-node group relative w-[184px] rounded-2xl bg-white dark:bg-[#12151C] border border-emerald-500/35 hover:border-emerald-400 shadow-lg shadow-slate-950/5 dark:shadow-black/40 p-3">
+              <a href="{{ url_for('person_profile', person_id=item.person.id) }}" class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-extrabold flex items-center justify-center shrink-0">{{ c_init }}</div>
+                <div class="min-w-0 text-left">
+                  <div class="text-[9px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Child</div>
+                  <div class="text-xs font-bold text-slate-900 dark:text-white truncate">{{ item.person.name }}</div>
+                  <div class="text-[10px] font-mono text-slate-500 truncate">{{ item.person.house_name or item.person.island or item.person.code }}</div>
+                </div>
+              </a>
+              {% if item.note %}
+              <div class="mt-2 pt-1.5 border-t border-slate-100 dark:border-white/[0.06] text-[10px] text-slate-500 truncate" title="{{ item.note }}">{{ item.note }}</div>
+              {% endif %}
+              <a href="{{ url_for('person_family', person_id=item.person.id) }}" title="Explore {{ item.person.name }}'s tree" class="opacity-0 group-hover:opacity-100 absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] font-bold shadow transition-opacity whitespace-nowrap">
+                View Tree →
+              </a>
+              {% if user.is_super_admin or user.can_edit %}
+              <form method="post" action="{{ url_for('remove_relative', person_id=selected.id, rel_id=item.rel_id) }}" class="absolute -top-2 -right-2">
+                <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/[0.15] text-[10px] text-slate-700 dark:text-slate-300 hover:bg-rose-600 hover:text-white hover:border-rose-500 leading-none transition-colors shadow">×</button>
+              </form>
+              {% endif %}
+            </div>
+            {% else %}
+            <div class="px-4 py-2.5 rounded-xl border border-dashed border-slate-300 dark:border-white/[0.12] text-[11px] text-slate-400 dark:text-slate-500 italic">No children linked</div>
+            {% endfor %}
+          </div>
+          <div class="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 dark:text-slate-500">Children</div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Same Household Suggestions -->
+{% if family.household %}
+<div class="glass rounded-xl p-5 space-y-3 ops-reveal" style="--delay: 130ms;">
+  <div class="flex items-center justify-between gap-2">
+    <div>
+      <h3 class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">Same Household Suggestions</h3>
+      <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Other unlinked people registered at <span class="font-semibold text-slate-700 dark:text-slate-200">{{ selected.house_name }}</span>.</p>
+    </div>
+    <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300">{{ family.household | length }}</span>
+  </div>
+  <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
+    {% for h in family.household %}
+    <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/70 dark:border-white/[0.06] hover:border-sky-500/35 transition-colors">
+      <a href="{{ url_for('person_profile', person_id=h.id) }}" class="min-w-0">
+        <div class="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate hover:text-sky-500 transition-colors">{{ h.name }}</div>
+        <div class="text-[10px] font-mono text-slate-500 truncate">{{ h.id_card or h.code }}{% if h.birthdate %} · {{ h.birthdate }}{% endif %}</div>
+      </a>
+      {% if user.is_super_admin or user.can_edit %}
+      <button type="button" data-quick-link-id="{{ h.id }}" data-quick-link-name="{{ h.name }}" class="px-2.5 py-1 rounded-lg bg-white dark:bg-white/[0.06] hover:bg-sky-600 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:text-white border border-slate-200 dark:border-white/[0.1] hover:border-sky-500 transition-colors shrink-0">
+        + Link
+      </button>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<!-- Add Relative Modal (Multi-Select Bulk Linking) -->
+{% if user.is_super_admin or user.can_edit %}
+<div id="rel-modal" data-exclude-id="{{ selected.id }}" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+  <div class="w-full max-w-md rounded-2xl p-6 bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] shadow-2xl space-y-4">
+    <div class="flex items-center justify-between">
+      <h3 class="text-sm font-bold text-slate-900 dark:text-white">Add Relatives for {{ selected.name }}</h3>
+      <button type="button" id="rel-modal-close" class="text-slate-400 hover:text-slate-900 dark:hover:text-white text-lg leading-none">×</button>
+    </div>
+    <form method="post" action="{{ url_for('add_relatives_bulk', person_id=selected.id) }}" class="space-y-3" id="rel-bulk-form">
+      <div>
+        <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">1. They are {{ selected.name }}'s...</label>
+        <select name="relation_type" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500">
+          <option value="sibling">Sibling(s)</option>
+          <option value="child">Child / Children</option>
+          <option value="father">Father</option>
+          <option value="mother">Mother</option>
+          <option value="spouse">Spouse</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">2. Search &amp; click to add one or many people</label>
+        <input id="rel-search-input" type="text" autocomplete="off" placeholder="Search name, ID card, phone, house..." class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+        <div id="rel-search-results" class="mt-1.5 max-h-44 overflow-y-auto space-y-1"></div>
+      </div>
+
+      <div id="rel-selected-wrap" class="hidden space-y-1.5">
+        <div class="text-[11px] font-semibold text-sky-600 dark:text-sky-300">Selected to link (<span id="rel-selected-count">0</span>):</div>
+        <div id="rel-selected-chips" class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded-xl bg-slate-50 dark:bg-[#0B0D11]/70 border border-slate-200 dark:border-white/[0.08]"></div>
+        <div id="rel-hidden-inputs"></div>
+      </div>
+
+      <div>
+        <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Optional note (applies to all selected)</label>
+        <input name="note" type="text" placeholder="e.g. Same family record" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" id="rel-modal-cancel" class="px-3.5 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]">Cancel</button>
+        <button type="submit" id="rel-submit-btn" disabled class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-xs font-semibold text-white transition-colors">Save Links</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<script>
+  (function() {
+    // ---------------------------------------------------------------
+    // 1. Dynamic SVG Connector Renderer + Pan & Zoom Canvas
+    // ---------------------------------------------------------------
+    const viewport = document.getElementById('ft-viewport');
+    const stage = document.getElementById('ft-stage');
+    const svg = document.getElementById('ft-svg');
+    const centerNode = document.getElementById('ft-center-node');
+    const zoomLabel = document.getElementById('ft-zoom-label');
+    const btnIn = document.getElementById('ft-zoom-in');
+    const btnOut = document.getElementById('ft-zoom-out');
+    const btnReset = document.getElementById('ft-zoom-reset');
+
+    let scale = 1;
+    let tx = 0;
+    let ty = 0;
+
+    function applyTransform() {
+      stage.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+      zoomLabel.textContent = `${Math.round(scale * 100)}%`;
+    }
+
+    function relRect(el) {
+      // Compute coordinates in stage's unscaled local space
+      const stageRect = stage.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      return {
+        left: (r.left - stageRect.left) / scale,
+        right: (r.right - stageRect.left) / scale,
+        top: (r.top - stageRect.top) / scale,
+        bottom: (r.bottom - stageRect.top) / scale,
+        cx: (r.left - stageRect.left + r.width / 2) / scale,
+        cy: (r.top - stageRect.top + r.height / 2) / scale,
+      };
+    }
+
+    function makePath(d, stroke, width = 2, dash = '') {
+      const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p.setAttribute('d', d);
+      p.setAttribute('fill', 'none');
+      p.setAttribute('stroke', stroke);
+      p.setAttribute('stroke-width', width);
+      p.setAttribute('stroke-linecap', 'round');
+      p.setAttribute('stroke-linejoin', 'round');
+      if (dash) p.setAttribute('stroke-dasharray', dash);
+      return p;
+    }
+
+    function makeDot(cx, cy, fill, r = 3.5) {
+      const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('cx', cx);
+      c.setAttribute('cy', cy);
+      c.setAttribute('r', r);
+      c.setAttribute('fill', fill);
+      return c;
+    }
+
+    function drawConnections() {
+      if (!svg || !centerNode) return;
+      svg.innerHTML = '';
+      const c = relRect(centerNode);
+
+      const parents = Array.from(stage.querySelectorAll('[data-node-role="parent"]')).map(relRect);
+      const spouses = Array.from(stage.querySelectorAll('[data-node-role="spouse"]')).map(relRect);
+      const siblings = Array.from(stage.querySelectorAll('[data-node-role="sibling"]')).map(relRect);
+      const children = Array.from(stage.querySelectorAll('[data-node-role="child"]')).map(relRect);
+
+      // Parents -> Center (curved sky blue lines)
+      parents.forEach(p => {
+        const midY = (p.bottom + c.top) / 2;
+        const d = `M ${p.cx} ${p.bottom} C ${p.cx} ${midY}, ${c.cx} ${midY}, ${c.cx} ${c.top}`;
+        svg.appendChild(makePath(d, 'rgba(56, 189, 248, 0.72)', 2.2));
+        svg.appendChild(makeDot(p.cx, p.bottom, '#38bdf8', 3.2));
+      });
+      if (parents.length) {
+        svg.appendChild(makeDot(c.cx, c.top, '#0ea5e9', 4));
+      }
+
+      // Spouses -> Center (violet dashed bond)
+      spouses.forEach(s => {
+        const startX = s.right < c.left ? s.right : s.left;
+        const endX = s.right < c.left ? c.left : c.right;
+        const midX = (startX + endX) / 2;
+        const d = `M ${startX} ${s.cy} C ${midX} ${s.cy}, ${midX} ${c.cy}, ${endX} ${c.cy}`;
+        svg.appendChild(makePath(d, 'rgba(139, 92, 246, 0.85)', 2.2, '6 4'));
+        svg.appendChild(makeDot(midX, (s.cy + c.cy) / 2, '#a78bfa', 4));
+      });
+
+      // Siblings -> Center (cyan horizontal bond)
+      siblings.forEach(b => {
+        const startX = b.left > c.right ? c.right : c.left;
+        const endX = b.left > c.right ? b.left : b.right;
+        const midY = (c.cy + b.cy) / 2;
+        const d = `M ${startX} ${c.cy} Q ${(startX + endX) / 2} ${midY}, ${endX} ${b.cy}`;
+        svg.appendChild(makePath(d, 'rgba(6, 182, 212, 0.65)', 2));
+        svg.appendChild(makeDot(endX, b.cy, '#22d3ee', 3));
+      });
+
+      // Center -> Children (emerald curved lines)
+      children.forEach(ch => {
+        const midY = (c.bottom + ch.top) / 2;
+        const d = `M ${c.cx} ${c.bottom} C ${c.cx} ${midY}, ${ch.cx} ${midY}, ${ch.cx} ${ch.top}`;
+        svg.appendChild(makePath(d, 'rgba(16, 185, 129, 0.72)', 2.2));
+        svg.appendChild(makeDot(ch.cx, ch.top, '#34d399', 3.2));
+      });
+      if (children.length) {
+        svg.appendChild(makeDot(c.cx, c.bottom, '#10b981', 4));
+      }
+    }
+
+    // Pan interactions
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+
+    viewport.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('a, button, form')) return;
+      dragging = true;
+      startX = e.clientX - tx;
+      startY = e.clientY - ty;
+      viewport.classList.add('is-dragging');
+      viewport.setPointerCapture(e.pointerId);
+    });
+    viewport.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      tx = e.clientX - startX;
+      ty = e.clientY - startY;
+      applyTransform();
+    });
+    function stopDrag(e) {
+      if (!dragging) return;
+      dragging = false;
+      viewport.classList.remove('is-dragging');
+      try { viewport.releasePointerCapture(e.pointerId); } catch (err) {}
+    }
+    viewport.addEventListener('pointerup', stopDrag);
+    viewport.addEventListener('pointercancel', stopDrag);
+
+    // Zoom controls
+    function setZoom(next) {
+      scale = Math.min(1.8, Math.max(0.55, Number(next.toFixed(2))));
+      applyTransform();
+      requestAnimationFrame(drawConnections);
+    }
+    btnIn.addEventListener('click', () => setZoom(scale + 0.12));
+    btnOut.addEventListener('click', () => setZoom(scale - 0.12));
+    btnReset.addEventListener('click', () => {
+      scale = 1;
+      tx = 0;
+      ty = 0;
+      applyTransform();
+      requestAnimationFrame(drawConnections);
+    });
+    viewport.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      setZoom(scale + (e.deltaY < 0 ? 0.08 : -0.08));
+    }, { passive: false });
+
+    window.addEventListener('resize', () => requestAnimationFrame(drawConnections));
+    window.addEventListener('load', () => requestAnimationFrame(drawConnections));
+    setTimeout(drawConnections, 120);
+    setTimeout(drawConnections, 480);
+
+    // ---------------------------------------------------------------
+    // 2. Add Relative Modal (only rendered for editors/admins)
+    // ---------------------------------------------------------------
+    const modal = document.getElementById('rel-modal');
+    if (!modal) return;
+
+    const openBtn = document.getElementById('btn-open-rel-modal');
+    const closeBtn = document.getElementById('rel-modal-close');
+    const cancelBtn = document.getElementById('rel-modal-cancel');
+    const searchInp = document.getElementById('rel-search-input');
+    const resultsEl = document.getElementById('rel-search-results');
+    const selectedWrap = document.getElementById('rel-selected-wrap');
+    const selectedCount = document.getElementById('rel-selected-count');
+    const chipsEl = document.getElementById('rel-selected-chips');
+    const hiddenInputs = document.getElementById('rel-hidden-inputs');
+    const submitBtn = document.getElementById('rel-submit-btn');
+    const excludeId = modal.dataset.excludeId || '';
+
+    const picked = new Map();
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderPicked() {
+      const count = picked.size;
+      selectedCount.textContent = count;
+      selectedWrap.classList.toggle('hidden', count === 0);
+      submitBtn.disabled = count === 0;
+      submitBtn.textContent = count > 1 ? `Save All Links (${count})` : 'Save Link';
+
+      chipsEl.innerHTML = '';
+      hiddenInputs.innerHTML = '';
+      picked.forEach((name, id) => {
+        const chip = document.createElement('span');
+        chip.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-500/35 text-[11px] font-medium text-sky-700 dark:text-sky-200';
+        chip.innerHTML = `<span>${escapeHtml(name)}</span><button type="button" data-unpick="${escapeHtml(id)}" class="text-sky-500 hover:text-sky-900 dark:hover:text-white leading-none">×</button>`;
+        chipsEl.appendChild(chip);
+
+        const inp = document.createElement('input');
+        inp.type = 'hidden';
+        inp.name = 'other_ids';
+        inp.value = id;
+        hiddenInputs.appendChild(inp);
+      });
+
+      chipsEl.querySelectorAll('[data-unpick]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          picked.delete(btn.dataset.unpick);
+          renderPicked();
+        });
+      });
+    }
+
+    function addPicked(id, name) {
+      picked.set(String(id), name);
+      renderPicked();
+    }
+
+    function openModal() { modal.classList.remove('hidden'); searchInp.focus(); }
+    function closeModal() { modal.classList.add('hidden'); }
+
+    if (openBtn) openBtn.addEventListener('click', () => {
+      picked.clear();
+      renderPicked();
+      searchInp.value = '';
+      resultsEl.innerHTML = '';
+      openModal();
+    });
+    if (closeBtn) closeBtn.addEventListener('click', closeModal);
+    if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeModal();
+    });
+
+    document.querySelectorAll('[data-quick-link-id]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        addPicked(btn.dataset.quickLinkId, btn.dataset.quickLinkName);
+        openModal();
+      });
+    });
+
+    let timer = null;
+    searchInp.addEventListener('input', () => {
+      clearTimeout(timer);
+      const q = searchInp.value.trim();
+      if (q.length < 2) { resultsEl.innerHTML = ''; return; }
+      timer = setTimeout(async () => {
+        try {
+          const res = await fetch(`/api/people/search?exclude=${encodeURIComponent(excludeId)}&q=${encodeURIComponent(q)}`);
+          if (!res.ok) throw new Error('Search failed');
+          const list = await res.json();
+          if (!list.length) {
+            resultsEl.innerHTML = '<div class="text-[11px] text-slate-500 px-2 py-1">No matches found.</div>';
+            return;
+          }
+          resultsEl.innerHTML = list.map(p => {
+            const isAdded = picked.has(String(p.id));
+            const meta = [p.id_card || p.code, p.house_name, p.island].filter(Boolean).join(' · ');
+            return `<button type="button" data-pick-id="${escapeHtml(p.id)}" data-pick-name="${escapeHtml(p.name)}" class="w-full text-left px-2.5 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 transition-colors ${
+              isAdded ? 'bg-sky-500/15 border-sky-500/40' : 'bg-slate-50 dark:bg-[#0B0D11]/70 hover:bg-slate-100 dark:hover:bg-white/[0.06] border-slate-200 dark:border-white/[0.08]'
+            }">
+              <div class="min-w-0">
+                <div class="text-slate-900 dark:text-slate-100 font-medium truncate">${escapeHtml(p.name)}</div>
+                <div class="text-[10px] font-mono text-slate-500 truncate">${escapeHtml(meta)}</div>
+              </div>
+              <span class="text-[10px] font-semibold ${isAdded ? 'text-sky-600 dark:text-sky-300' : 'text-slate-500'}">${isAdded ? 'Added ✓' : '+ Add'}</span>
+            </button>`;
+          }).join('');
+          resultsEl.querySelectorAll('[data-pick-id]').forEach(b => {
+            b.addEventListener('click', () => {
+              addPicked(b.dataset.pickId, b.dataset.pickName);
+              const badge = b.querySelector('span');
+              if (badge) { badge.textContent = 'Added ✓'; badge.className = 'text-[10px] font-semibold text-sky-600 dark:text-sky-300'; }
+              b.className = 'w-full text-left px-2.5 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 transition-colors bg-sky-500/15 border-sky-500/40';
+            });
+          });
+        } catch (err) {
+          resultsEl.innerHTML = '<div class="text-[11px] text-rose-500 px-2 py-1">Could not load search results.</div>';
+        }
+      }, 220);
+    });
+  })();
+</script>
+{% endblock %}

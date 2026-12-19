@@ -128,6 +128,12 @@ class Person(Base):
     created_at = Column(DateTime, default=utcnow)
 
     accounts = relationship("PersonAccount", back_populates="person", cascade="all, delete-orphan")
+    phones = relationship(
+        "PersonPhone",
+        back_populates="person",
+        cascade="all, delete-orphan",
+        order_by="PersonPhone.is_primary.desc(), PersonPhone.id.desc()",
+    )
 
 
 class ExternalAccount(Base):
@@ -163,6 +169,20 @@ class PersonAccount(Base):
 
     person = relationship("Person", back_populates="accounts")
     account = relationship("ExternalAccount")
+
+
+class PersonPhone(Base):
+    __tablename__ = "person_phones"
+    id = Column(Integer, primary_key=True)
+    person_id = Column(Integer, ForeignKey("persons.id"), nullable=False, index=True)
+    phone_number = Column(String(60), nullable=False, index=True)
+    label = Column(String(40), default="Mobile", nullable=False)
+    is_primary = Column(Boolean, default=False, nullable=False)
+    note = Column(String(255), default="", nullable=False)
+    added_by = Column(String(120), default="Super Admin", nullable=False)
+    created_at = Column(DateTime, default=utcnow)
+
+    person = relationship("Person", back_populates="phones")
 
 
 class AccountRelationship(Base):
@@ -596,6 +616,26 @@ def people():
                     extra_q = extra_q.filter_by(status="flagged")
                 rows.extend(extra_q.limit(50 - len(rows)).all())
 
+        # Also check linked phone numbers in a separate query
+        if q and len(rows) < 50 and not (atoll or island or house):
+            like = f"%{q}%"
+            phone_pids = [
+                pid for (pid,) in (
+                    db.query(PersonPhone.person_id)
+                    .filter(PersonPhone.phone_number.ilike(like))
+                    .distinct()
+                    .limit(50)
+                    .all()
+                )
+            ]
+            existing_ids = {r.id for r in rows}
+            extra_phone_ids = [pid for pid in phone_pids if pid not in existing_ids]
+            if extra_phone_ids:
+                extra_pq = db.query(Person).filter(Person.id.in_(extra_phone_ids))
+                if flt == "flagged":
+                    extra_pq = extra_pq.filter_by(status="flagged")
+                rows.extend(extra_pq.limit(50 - len(rows)).all())
+
         if rows:
             from sqlalchemy import func
             ids = [r.id for r in rows]
@@ -623,6 +663,26 @@ def people():
     )
 
 
+def get_profile_counts(db, person):
+    rel_count = (
+        db.query(PersonRelationship)
+        .filter(
+            or_(
+                PersonRelationship.person_a_id == person.id,
+                PersonRelationship.person_b_id == person.id,
+            )
+        )
+        .count()
+    )
+    tracked_nums = {p.phone_number.strip() for p in person.phones}
+    legacy_extra = 1 if (person.phone and person.phone.strip() not in tracked_nums) else 0
+    return {
+        "family": rel_count,
+        "phones": len(person.phones) + legacy_extra,
+        "socials": len(person.accounts),
+    }
+
+
 @app.route("/people/<int:person_id>")
 @login_required
 @perm_required("can_search")
@@ -631,12 +691,144 @@ def person_profile(person_id):
     selected = db.get(Person, person_id)
     if not selected:
         abort(404)
+    return render_template(
+        "person_overview.html",
+        selected=selected,
+        active_tab="overview",
+        counts=get_profile_counts(db, selected),
+    )
+
+
+@app.route("/people/<int:person_id>/family")
+@login_required
+@perm_required("can_search")
+def person_family(person_id):
+    db = get_db()
+    selected = db.get(Person, person_id)
+    if not selected:
+        abort(404)
     family = get_family_tree(db, selected)
     return render_template(
-        "person_profile.html",
+        "person_family.html",
         selected=selected,
         family=family,
+        active_tab="family",
+        counts=get_profile_counts(db, selected),
     )
+
+
+@app.route("/people/<int:person_id>/phones")
+@login_required
+@perm_required("can_search")
+def person_phones(person_id):
+    db = get_db()
+    selected = db.get(Person, person_id)
+    if not selected:
+        abort(404)
+    tracked_nums = {p.phone_number.strip() for p in selected.phones}
+    legacy_phone = (
+        selected.phone.strip()
+        if (selected.phone and selected.phone.strip() not in tracked_nums)
+        else ""
+    )
+    return render_template(
+        "person_phones.html",
+        selected=selected,
+        legacy_phone=legacy_phone,
+        active_tab="phones",
+        counts=get_profile_counts(db, selected),
+    )
+
+
+@app.route("/people/<int:person_id>/socials")
+@login_required
+@perm_required("can_search")
+def person_socials(person_id):
+    db = get_db()
+    selected = db.get(Person, person_id)
+    if not selected:
+        abort(404)
+    return render_template(
+        "person_socials.html",
+        selected=selected,
+        active_tab="socials",
+        counts=get_profile_counts(db, selected),
+    )
+
+
+@app.route("/people/<int:person_id>/phones/add", methods=["POST"])
+@login_required
+@perm_required("can_edit")
+def add_phone(person_id):
+    db = get_db()
+    person = db.get(Person, person_id)
+    if not person:
+        abort(404)
+    phone_number = request.form.get("phone_number", "").strip()[:60]
+    label = request.form.get("label", "Mobile").strip()[:40] or "Mobile"
+    note = request.form.get("note", "").strip()[:255]
+    is_primary = bool(request.form.get("is_primary"))
+    if not phone_number:
+        flash("Phone number is required.", "warn")
+        return redirect(url_for("person_phones", person_id=person.id))
+
+    exists = db.query(PersonPhone).filter_by(person_id=person.id, phone_number=phone_number).first()
+    if exists:
+        flash("That phone number is already linked to this person.", "warn")
+        return redirect(url_for("person_phones", person_id=person.id))
+
+    if is_primary or not person.phones:
+        db.query(PersonPhone).filter_by(person_id=person.id, is_primary=True).update({"is_primary": False})
+        is_primary = True
+
+    db.add(PersonPhone(
+        person_id=person.id,
+        phone_number=phone_number,
+        label=label,
+        is_primary=is_primary,
+        note=note,
+        added_by=session.get("user_name", "Member"),
+    ))
+    db.commit()
+    log_audit(db, "edit", f"Added {label} phone {phone_number} to {person.code}")
+    flash(f"Added {phone_number} ({label}).", "success")
+    return redirect(url_for("person_phones", person_id=person.id))
+
+
+@app.route("/people/<int:person_id>/phones/<int:phone_id>/primary", methods=["POST"])
+@login_required
+@perm_required("can_edit")
+def set_primary_phone(person_id, phone_id):
+    db = get_db()
+    phone = db.query(PersonPhone).filter_by(id=phone_id, person_id=person_id).first()
+    if phone:
+        db.query(PersonPhone).filter_by(person_id=person_id, is_primary=True).update({"is_primary": False})
+        phone.is_primary = True
+        db.commit()
+        log_audit(db, "edit", f"Set primary phone {phone.phone_number} for person #{person_id}")
+        flash(f"Set {phone.phone_number} as primary.", "success")
+    return redirect(url_for("person_phones", person_id=person_id))
+
+
+@app.route("/people/<int:person_id>/phones/<int:phone_id>/remove", methods=["POST"])
+@login_required
+@perm_required("can_edit")
+def remove_phone(person_id, phone_id):
+    db = get_db()
+    phone = db.query(PersonPhone).filter_by(id=phone_id, person_id=person_id).first()
+    if phone:
+        num = phone.phone_number
+        was_primary = phone.is_primary
+        db.delete(phone)
+        db.commit()
+        if was_primary:
+            next_phone = db.query(PersonPhone).filter_by(person_id=person_id).order_by(PersonPhone.id.desc()).first()
+            if next_phone:
+                next_phone.is_primary = True
+                db.commit()
+        log_audit(db, "edit", f"Removed phone {num} from person #{person_id}")
+        flash("Phone number removed.", "info")
+    return redirect(url_for("person_phones", person_id=person_id))
 
 
 def get_family_tree(db, person):
@@ -838,12 +1030,12 @@ def add_relative(person_id):
     allowed = {"father", "mother", "spouse", "sibling", "child"}
     if not person or not other_id or other_id == person.id or rel_type not in allowed:
         flash("Pick a valid person and relationship type.", "warn")
-        return redirect(url_for("person_profile", person_id=person_id))
+        return redirect(url_for("person_family", person_id=person_id))
 
     other = db.get(Person, other_id)
     if not other:
         flash("Selected relative was not found.", "warn")
-        return redirect(url_for("person_profile", person_id=person_id))
+        return redirect(url_for("person_family", person_id=person_id))
 
     # Avoid exact duplicates in either direction
     exists = (
@@ -858,7 +1050,7 @@ def add_relative(person_id):
     )
     if exists:
         flash("Those two people are already connected in the family tree.", "warn")
-        return redirect(url_for("person_profile", person_id=person_id))
+        return redirect(url_for("person_family", person_id=person_id))
 
     db.add(PersonRelationship(
         person_a_id=other.id,
@@ -870,7 +1062,7 @@ def add_relative(person_id):
     db.commit()
     log_audit(db, "edit", f"Linked {other.name} as {rel_type} of {person.name}")
     flash(f"Added {other.name} as {rel_type} of {person.name}.", "success")
-    return redirect(url_for("person_profile", person_id=person_id))
+    return redirect(url_for("person_family", person_id=person_id))
 
 
 
@@ -886,7 +1078,7 @@ def add_relatives_bulk(person_id):
     allowed = {"father", "mother", "spouse", "sibling", "child"}
     if not person or rel_type not in allowed or not raw_ids:
         flash("Pick a relationship type and at least one person.", "warn")
-        return redirect(url_for("person_profile", person_id=person_id))
+        return redirect(url_for("person_family", person_id=person_id))
 
     added = 0
     skipped = 0
@@ -932,7 +1124,7 @@ def add_relatives_bulk(person_id):
         flash(msg, "success")
     else:
         flash("Those people were already linked.", "warn")
-    return redirect(url_for("person_profile", person_id=person_id))
+    return redirect(url_for("person_family", person_id=person_id))
 
 
 @app.route("/people/<int:person_id>/relative/<int:rel_id>/remove", methods=["POST"])
@@ -946,7 +1138,7 @@ def remove_relative(person_id, rel_id):
         db.commit()
         log_audit(db, "edit", f"Removed family link #{rel_id} from person #{person_id}")
         flash("Family link removed.", "info")
-    return redirect(url_for("person_profile", person_id=person_id))
+    return redirect(url_for("person_family", person_id=person_id))
 
 
 @app.route("/people/create", methods=["POST"])
@@ -987,7 +1179,7 @@ def link_account(person_id):
     external_id = request.form.get("external_id", "").strip()
     if not username or not external_id:
         flash("Username and permanent external ID are both required.", "warn")
-        return redirect(url_for("person_profile", person_id=person.id))
+        return redirect(url_for("person_socials", person_id=person.id))
     if not username.startswith("@"):
         username = "@" + username
 
@@ -1016,7 +1208,7 @@ def link_account(person_id):
         flash(f"Linked {username} to {person.name}.", "success")
     else:
         flash("That account is already linked to this person.", "warn")
-    return redirect(url_for("person_profile", person_id=person.id))
+    return redirect(url_for("person_socials", person_id=person.id))
 
 
 @app.route("/people/<int:person_id>/unlink/<int:link_id>", methods=["POST"])
@@ -1031,7 +1223,7 @@ def unlink_account(person_id, link_id):
         db.commit()
         log_audit(db, "edit", f"Unlinked {uname} from person #{person_id}")
         flash("Account unlinked.", "info")
-    return redirect(url_for("person_profile", person_id=person_id))
+    return redirect(url_for("person_socials", person_id=person_id))
 
 
 # ---------------------------------------------------------------------------

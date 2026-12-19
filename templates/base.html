@@ -258,15 +258,15 @@
 
         <!-- Expandable Search Accordion (matches TRINM) -->
         <div class="space-y-1">
-          <button id="side-nav-search" type="button" title="Search People & Graph" aria-expanded="{{ 'true' if request.endpoint in ('people', 'graph') else 'false' }}" class="sb-btn w-full h-10 flex items-center rounded-xl text-xs font-semibold transition-colors {% if request.endpoint in ('people', 'graph') %}bg-sky-500/15 text-sky-600 dark:text-sky-400{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white{% endif %}">
+          <button id="side-nav-search" type="button" title="Search People & Graph" aria-expanded="{{ 'true' if request.endpoint in ('people', 'graph', 'person_profile', 'person_family', 'person_phones', 'person_socials') else 'false' }}" class="sb-btn w-full h-10 flex items-center rounded-xl text-xs font-semibold transition-colors {% if request.endpoint in ('people', 'graph', 'person_profile', 'person_family', 'person_phones', 'person_socials') %}bg-sky-500/15 text-sky-600 dark:text-sky-400{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white{% endif %}">
             <i data-lucide="search" class="w-4 h-4 shrink-0"></i>
             <span class="sb-label">Search</span>
             <i data-lucide="chevron-down" class="sb-label sb-search-chevron w-3.5 h-3.5 ml-auto shrink-0 transition-transform duration-200"></i>
           </button>
-          <div id="side-search-submenu" class="pl-3 ml-3 border-l border-slate-200/80 dark:border-white/[0.1] {% if request.endpoint in ('people', 'graph') %}is-open{% endif %}">
+          <div id="side-search-submenu" class="pl-3 ml-3 border-l border-slate-200/80 dark:border-white/[0.1] {% if request.endpoint in ('people', 'graph', 'person_profile', 'person_family', 'person_phones', 'person_socials') %}is-open{% endif %}">
             <div class="sb-submenu-inner space-y-1">
               {% if user.is_super_admin or user.can_search %}
-              <a href="{{ url_for('people') }}" title="People Profiles" class="sb-btn w-full h-9 flex items-center rounded-xl text-xs font-semibold transition-colors {% if request.endpoint == 'people' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white{% endif %}">
+              <a href="{{ url_for('people') }}" title="People Profiles" class="sb-btn w-full h-9 flex items-center rounded-xl text-xs font-semibold transition-colors {% if request.endpoint in ('people', 'person_profile', 'person_family', 'person_phones', 'person_socials') %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white{% endif %}">
                 <i data-lucide="users" class="w-4 h-4 shrink-0"></i>
                 <span class="sb-label">People</span>
               </a>
@@ -328,7 +328,7 @@
         <span class="font-bold tracking-[0.18em] text-slate-900 dark:text-white">ATLAS</span>
         <div class="flex items-center gap-3 font-semibold">
           <a href="{{ url_for('dashboard') }}" class="{% if request.endpoint == 'dashboard' %}text-sky-500{% else %}text-slate-500 dark:text-slate-300{% endif %}">Dashboard</a>
-          {% if user.is_super_admin or user.can_search %}<a href="{{ url_for('people') }}" class="{% if request.endpoint == 'people' %}text-sky-500{% else %}text-slate-500 dark:text-slate-300{% endif %}">People</a>{% endif %}
+          {% if user.is_super_admin or user.can_search %}<a href="{{ url_for('people') }}" class="{% if request.endpoint in ('people', 'person_profile', 'person_family', 'person_phones', 'person_socials') %}text-sky-500{% else %}text-slate-500 dark:text-slate-300{% endif %}">People</a>{% endif %}
           {% if user.is_super_admin or user.can_graph %}<a href="{{ url_for('graph') }}" class="{% if request.endpoint == 'graph' %}text-sky-500{% else %}text-slate-500 dark:text-slate-300{% endif %}">Graph</a>{% endif %}
           {% if user.is_super_admin %}<a href="{{ url_for('admin') }}" class="{% if request.endpoint == 'admin' %}text-sky-500{% else %}text-slate-500 dark:text-slate-300{% endif %}">Admin</a>{% endif %}
         </div>
