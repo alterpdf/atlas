@@ -1,42 +1,53 @@
 {% extends "base.html" %}
 {% block title %}Admin Panel — ATLAS{% endblock %}
 {% block content %}
-<div class="space-y-5">
-  <div>
-    <p class="text-xs text-blue-400 uppercase tracking-wider font-medium">Super Admin Only</p>
-    <h1 class="text-2xl font-semibold text-white mt-1">Admin Panel</h1>
-  </div>
+<div class="space-y-4">
+  <!-- TRINM-style Compact Header Strip -->
+  <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white/85 dark:bg-[#12151C]/85 backdrop-blur-md border border-slate-200/80 dark:border-white/[0.08] ops-reveal" style="--delay: 0ms;">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-600 dark:text-sky-400 shrink-0">
+        <i data-lucide="shield" class="w-4 h-4"></i>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase tracking-[0.16em] text-sky-600 dark:text-sky-400">Super Admin Only</div>
+        <h1 class="text-base font-bold tracking-tight text-slate-900 dark:text-white leading-tight">Admin Panel</h1>
+      </div>
+    </div>
 
-  <div class="flex flex-wrap gap-1.5 p-1 rounded-xl bg-[#0a1220] border border-slate-800 w-fit text-xs">
-    <a href="{{ url_for('admin', tab='members') }}" class="px-3.5 py-1.5 rounded-lg {% if tab == 'members' %}bg-blue-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">Team & Permissions</a>
-    <a href="{{ url_for('admin', tab='devices') }}" class="px-3.5 py-1.5 rounded-lg {% if tab == 'devices' %}bg-blue-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">Devices</a>
-    <a href="{{ url_for('admin', tab='import') }}" class="px-3.5 py-1.5 rounded-lg {% if tab == 'import' %}bg-blue-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">Import CSV</a>
-    <a href="{{ url_for('admin', tab='audit') }}" class="px-3.5 py-1.5 rounded-lg {% if tab == 'audit' %}bg-blue-600 text-white{% else %}text-slate-400 hover:text-white{% endif %}">Audit Log</a>
+    <div class="flex flex-wrap gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#0B0D11]/80 border border-slate-200/80 dark:border-white/[0.08] text-xs font-semibold">
+      <a href="{{ url_for('admin', tab='members') }}" class="px-3 py-1.5 rounded-lg transition-colors {% if tab == 'members' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white{% endif %}">Team &amp; Permissions</a>
+      <a href="{{ url_for('admin', tab='devices') }}" class="px-3 py-1.5 rounded-lg transition-colors {% if tab == 'devices' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white{% endif %}">Devices</a>
+      <a href="{{ url_for('admin', tab='import') }}" class="px-3 py-1.5 rounded-lg transition-colors {% if tab == 'import' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white{% endif %}">Import CSV</a>
+      <a href="{{ url_for('admin', tab='audit') }}" class="px-3 py-1.5 rounded-lg transition-colors {% if tab == 'audit' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white{% endif %}">Audit Log</a>
+    </div>
   </div>
 
   {% if tab == 'members' %}
-    <form method="post" action="{{ url_for('admin_create_member') }}" class="glass rounded-2xl p-4 flex flex-wrap gap-2 items-center">
-      <input name="name" required placeholder="Member name" class="px-3 py-1.5 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
-      <input name="username" type="text" required placeholder="Username (e.g. member2)" class="px-3 py-1.5 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
-      <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white">+ Add Member</button>
+    <form method="post" action="{{ url_for('admin_create_member') }}" class="glass rounded-xl p-4 flex flex-wrap gap-2 items-center ops-reveal" style="--delay: 60ms;">
+      <input name="name" required placeholder="Member name" class="px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+      <input name="username" type="text" required placeholder="Username (e.g. member2)" class="px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+      <button type="submit" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors">+ Add Member</button>
     </form>
 
-    <div class="space-y-3">
+    <div class="space-y-3 ops-reveal" style="--delay: 110ms;">
       {% for m in members %}
-      <div class="glass rounded-2xl p-5 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
+      <div class="glass rounded-xl p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/80 dark:border-white/[0.08]">
           <div>
-            <div class="text-sm font-semibold text-white">{{ m.name }} <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 ml-1">{{ 'Super Admin' if m.is_super_admin else 'Member' }}</span></div>
-            <div class="text-xs text-slate-400 font-mono">@{{ m.username }}</div>
+            <div class="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <span>{{ m.name }}</span>
+              <span class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-white/[0.08]">{{ 'Super Admin' if m.is_super_admin else 'Member' }}</span>
+            </div>
+            <div class="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">@{{ m.username }}</div>
           </div>
           <form method="post" action="{{ url_for('admin_reset_password', user_id=m.id) }}">
-            <button type="submit" class="px-3 py-1 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">Reset Password</button>
+            <button type="submit" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/[0.1] border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 transition-colors">Reset Password</button>
           </form>
         </div>
         <div class="flex flex-wrap gap-2">
           {% for key, label in [('can_search','Search'),('can_edit','Edit'),('can_link','Link Accounts'),('can_graph','Graph'),('can_export','Export')] %}
             <form method="post" action="{{ url_for('admin_toggle_perm', user_id=m.id, perm=key) }}">
-              <button type="submit" {% if m.is_super_admin %}disabled{% endif %} class="px-3 py-1 rounded-full text-[11px] border {% if m[key] %}bg-blue-600/20 border-blue-500/40 text-blue-200{% else %}bg-slate-900 border-slate-700 text-slate-500{% endif %}">
+              <button type="submit" {% if m.is_super_admin %}disabled{% endif %} class="px-3 py-1 rounded-lg text-[11px] font-semibold border transition-colors {% if m[key] %}bg-sky-500/15 border-sky-500/35 text-sky-700 dark:text-sky-300{% else %}bg-slate-50 dark:bg-[#0B0D11]/60 border-slate-200 dark:border-white/[0.08] text-slate-400 dark:text-slate-500{% endif %}">
                 {{ label }}: {{ 'ON' if m[key] else 'OFF' }}
               </button>
             </form>
@@ -47,55 +58,55 @@
     </div>
 
   {% elif tab == 'devices' %}
-    <div class="glass rounded-2xl p-5 space-y-3">
+    <div class="glass rounded-xl p-5 space-y-3 ops-reveal" style="--delay: 60ms;">
       {% for d in devices %}
-      <div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-900/60 border border-slate-800 text-xs">
+      <div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/70 dark:border-white/[0.06] text-xs">
         <div>
-          <div class="text-slate-100 font-medium">{{ d.device_label }}</div>
-          <div class="text-slate-400 mt-0.5">{{ d.user.name }} · Status: <span class="uppercase">{{ d.status }}</span></div>
+          <div class="text-slate-900 dark:text-slate-100 font-semibold">{{ d.device_label }}</div>
+          <div class="text-slate-500 dark:text-slate-400 mt-0.5">{{ d.user.name }} · Status: <span class="uppercase font-mono font-semibold">{{ d.status }}</span></div>
         </div>
         {% if d.status == 'pending' %}
         <div class="flex gap-2">
           <form method="post" action="{{ url_for('admin_device_action', device_id=d.id, action='approved') }}">
-            <button type="submit" class="px-3 py-1 rounded-lg bg-emerald-600 text-white">Approve</button>
+            <button type="submit" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition-colors">Approve</button>
           </form>
           <form method="post" action="{{ url_for('admin_device_action', device_id=d.id, action='rejected') }}">
-            <button type="submit" class="px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-200">Reject</button>
+            <button type="submit" class="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-white/[0.06] border border-slate-300 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 font-semibold transition-colors">Reject</button>
           </form>
         </div>
         {% endif %}
       </div>
       {% else %}
-        <p class="text-xs text-slate-500">No devices registered yet.</p>
+        <p class="text-xs text-slate-500 dark:text-slate-400">No devices registered yet.</p>
       {% endfor %}
     </div>
 
   {% elif tab == 'import' %}
-    <div class="glass rounded-2xl p-6 space-y-4">
+    <div class="glass rounded-xl p-6 space-y-4 ops-reveal" style="--delay: 60ms;">
       <div>
-        <h2 class="text-base font-semibold text-white">Browser CSV Importer (No Software Needed)</h2>
-        <p class="text-xs text-slate-400 mt-1">
+        <h2 class="text-sm font-bold text-slate-900 dark:text-white">Browser CSV Importer (No Software Needed)</h2>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
           Your browser reads the file locally and sends it straight to your private Neon database in small batches (250 rows at a time), so Render won't time out and the CSV never touches GitHub. Re-running safely skips duplicate IDs.
         </p>
       </div>
 
-      <div class="p-4 rounded-xl bg-slate-900/60 border border-dashed border-slate-700 space-y-3">
-        <input id="csv-file-input" type="file" accept=".csv,.tsv,.txt" class="block w-full text-xs text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-blue-600 file:text-white hover:file:bg-blue-500 cursor-pointer" />
+      <div class="p-4 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-dashed border-slate-300 dark:border-white/[0.12] space-y-3">
+        <input id="csv-file-input" type="file" accept=".csv,.tsv,.txt" class="block w-full text-xs text-slate-600 dark:text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-sky-600 file:text-white hover:file:bg-sky-500 cursor-pointer" />
         <div class="flex flex-wrap gap-2">
-          <button id="csv-start-btn" type="button" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white disabled:opacity-50" disabled>Start Import</button>
-          <button id="csv-stop-btn" type="button" class="hidden px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200">Pause / Stop</button>
+          <button id="csv-start-btn" type="button" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white disabled:opacity-50 transition-colors" disabled>Start Import</button>
+          <button id="csv-stop-btn" type="button" class="hidden px-4 py-2 rounded-xl bg-slate-200 dark:bg-white/[0.06] hover:bg-slate-300 dark:hover:bg-white/[0.1] border border-slate-300 dark:border-white/[0.1] text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors">Pause / Stop</button>
         </div>
       </div>
 
       <div id="csv-progress-wrap" class="hidden space-y-2">
-        <div class="flex items-center justify-between text-xs text-slate-300">
+        <div class="flex items-center justify-between text-xs font-mono text-slate-700 dark:text-slate-300">
           <span id="csv-status-text">Preparing...</span>
           <span id="csv-pct-text">0%</span>
         </div>
-        <div class="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden">
-          <div id="csv-progress-bar" class="h-full bg-blue-500 transition-all duration-150" style="width: 0%"></div>
+        <div class="w-full h-2.5 rounded-full bg-slate-200 dark:bg-white/[0.08] overflow-hidden">
+          <div id="csv-progress-bar" class="h-full bg-sky-500 transition-all duration-150" style="width: 0%"></div>
         </div>
-        <p class="text-[11px] text-slate-500">Keep this browser tab open until it reaches 100%.</p>
+        <p class="text-[11px] text-slate-500 dark:text-slate-400">Keep this browser tab open until it reaches 100%.</p>
       </div>
     </div>
 
@@ -223,29 +234,29 @@
     </script>
 
   {% else %}
-    <div class="glass rounded-2xl p-5 space-y-3">
-      <div class="flex flex-wrap gap-1.5 text-[11px]">
+    <div class="glass rounded-xl p-5 space-y-3 ops-reveal" style="--delay: 60ms;">
+      <div class="flex flex-wrap gap-1.5 text-[11px] font-semibold">
         {% for cat in ['all','auth','search','edit','admin','device'] %}
-          <a href="{{ url_for('admin', tab='audit', af=cat) }}" class="px-2.5 py-1 rounded-full capitalize {% if af == cat %}bg-blue-600 text-white{% else %}bg-slate-800 text-slate-300{% endif %}">{{ cat }}</a>
+          <a href="{{ url_for('admin', tab='audit', af=cat) }}" class="px-2.5 py-1 rounded-lg capitalize transition-colors {% if af == cat %}bg-sky-600 text-white{% else %}bg-slate-100 dark:bg-white/[0.05] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/[0.1]{% endif %}">{{ cat }}</a>
         {% endfor %}
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left text-xs border-collapse">
           <thead>
-            <tr class="border-b border-slate-800 text-slate-400 uppercase text-[10px]">
+            <tr class="border-b border-slate-200/80 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 uppercase text-[10px] tracking-wider">
               <th class="py-2 pr-3">Time</th>
               <th class="py-2 pr-3">Member</th>
               <th class="py-2 pr-3">Type</th>
               <th class="py-2">Action</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-slate-800/70">
+          <tbody class="divide-y divide-slate-200/60 dark:divide-white/[0.06]">
             {% for l in logs %}
-            <tr>
-              <td class="py-2.5 pr-3 text-slate-400 whitespace-nowrap">{{ l.created_at.strftime('%Y-%m-%d %H:%M') if l.created_at else '' }}</td>
-              <td class="py-2.5 pr-3 text-slate-200 whitespace-nowrap">{{ l.actor_name }}</td>
-              <td class="py-2.5 pr-3 uppercase text-[10px] text-slate-300">{{ l.category }}</td>
-              <td class="py-2.5 text-slate-200">{{ l.action }}</td>
+            <tr class="hover:bg-slate-50/70 dark:hover:bg-white/[0.02] transition-colors">
+              <td class="py-2.5 pr-3 font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">{{ l.created_at.strftime('%Y-%m-%d %H:%M') if l.created_at else '' }}</td>
+              <td class="py-2.5 pr-3 text-slate-900 dark:text-slate-200 font-medium whitespace-nowrap">{{ l.actor_name }}</td>
+              <td class="py-2.5 pr-3 uppercase font-mono text-[10px] text-sky-600 dark:text-sky-400">{{ l.category }}</td>
+              <td class="py-2.5 text-slate-700 dark:text-slate-200">{{ l.action }}</td>
             </tr>
             {% else %}
             <tr><td colspan="4" class="py-4 text-slate-500">No matching logs.</td></tr>

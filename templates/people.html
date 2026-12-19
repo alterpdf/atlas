@@ -1,67 +1,87 @@
 {% extends "base.html" %}
 {% block title %}People — ATLAS{% endblock %}
 {% block content %}
-<div class="space-y-5">
-  <div class="flex flex-wrap items-end justify-between gap-3">
-    <div>
-      <p class="text-xs text-blue-400 uppercase tracking-wider font-medium">Directory</p>
-      <h1 class="text-2xl font-semibold text-white mt-1">Person Search & Profile</h1>
+<div class="space-y-4">
+  <!-- TRINM-style Compact Header Strip -->
+  <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white/85 dark:bg-[#12151C]/85 backdrop-blur-md border border-slate-200/80 dark:border-white/[0.08] ops-reveal" style="--delay: 0ms;">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-600 dark:text-sky-400 shrink-0">
+        <i data-lucide="users" class="w-4 h-4"></i>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase tracking-[0.16em] text-sky-600 dark:text-sky-400">Directory</div>
+        <h1 class="text-base font-bold tracking-tight text-slate-900 dark:text-white leading-tight">Person Search &amp; Profile</h1>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+      <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 live-dot"></span>
+      <span>{{ people | length }} shown</span>
     </div>
   </div>
 
-  <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-    <div class="lg:col-span-4 space-y-3">
-      <form method="get" class="glass rounded-2xl p-4 space-y-2.5">
-        <input name="q" value="{{ q }}" placeholder="Name, ID card, phone, house, island..." class="w-full px-3 py-2 rounded-lg text-sm bg-slate-950/70 border border-slate-700 text-slate-100" />
-        <div class="flex gap-1.5 text-[11px]">
-          <a href="{{ url_for('people', q=q, filter='all') }}" class="px-2.5 py-1 rounded-full {% if flt == 'all' %}bg-blue-600 text-white{% else %}bg-slate-800 text-slate-300{% endif %}">All</a>
-          <a href="{{ url_for('people', q=q, filter='linked') }}" class="px-2.5 py-1 rounded-full {% if flt == 'linked' %}bg-blue-600 text-white{% else %}bg-slate-800 text-slate-300{% endif %}">Linked</a>
-          <a href="{{ url_for('people', q=q, filter='flagged') }}" class="px-2.5 py-1 rounded-full {% if flt == 'flagged' %}bg-blue-600 text-white{% else %}bg-slate-800 text-slate-300{% endif %}">Flagged</a>
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+    <!-- Left Search & Results Column -->
+    <div class="lg:col-span-4 space-y-3 ops-reveal" style="--delay: 60ms;">
+      <form method="get" class="glass rounded-xl p-4 space-y-2.5">
+        <div class="relative">
+          <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input name="q" value="{{ q }}" placeholder="Name, ID card, phone, house, island..." class="w-full pl-9 pr-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-sky-500 transition-colors" />
         </div>
-        <button type="submit" class="w-full py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Search</button>
+        <div class="flex gap-1.5 text-[11px] font-semibold">
+          <a href="{{ url_for('people', q=q, filter='all') }}" class="px-2.5 py-1 rounded-lg transition-colors {% if flt == 'all' %}bg-sky-600 text-white{% else %}bg-slate-100 dark:bg-white/[0.05] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/[0.1]{% endif %}">All</a>
+          <a href="{{ url_for('people', q=q, filter='linked') }}" class="px-2.5 py-1 rounded-lg transition-colors {% if flt == 'linked' %}bg-sky-600 text-white{% else %}bg-slate-100 dark:bg-white/[0.05] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/[0.1]{% endif %}">Linked</a>
+          <a href="{{ url_for('people', q=q, filter='flagged') }}" class="px-2.5 py-1 rounded-lg transition-colors {% if flt == 'flagged' %}bg-sky-600 text-white{% else %}bg-slate-100 dark:bg-white/[0.05] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/[0.1]{% endif %}">Flagged</a>
+        </div>
+        <button type="submit" class="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors">Search</button>
       </form>
 
       {% if user.is_super_admin or user.can_edit %}
-      <details class="glass rounded-2xl p-4">
-        <summary class="text-xs font-medium text-blue-400 cursor-pointer">+ Add Person Record</summary>
+      <details class="glass rounded-xl p-4">
+        <summary class="text-xs font-semibold text-sky-600 dark:text-sky-400 cursor-pointer select-none flex items-center gap-1.5">
+          <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
+          <span>Add Person Record</span>
+        </summary>
         <form method="post" action="{{ url_for('create_person') }}" class="space-y-2.5 mt-3">
-          <input name="name" required placeholder="Full name" class="w-full px-3 py-1.5 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
-          <input name="region" placeholder="Atoll / Island" class="w-full px-3 py-1.5 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
-          <input name="tag" placeholder="Tag (e.g. Active Case)" class="w-full px-3 py-1.5 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
-          <textarea name="summary" rows="2" placeholder="Notes / summary" class="w-full px-3 py-1.5 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100"></textarea>
-          <button type="submit" class="w-full py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white">Save Person</button>
+          <input name="name" required placeholder="Full name" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          <input name="region" placeholder="Atoll / Island" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          <input name="tag" placeholder="Tag (e.g. Active Case)" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          <textarea name="summary" rows="2" placeholder="Notes / summary" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"></textarea>
+          <button type="submit" class="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors">Save Person</button>
         </form>
       </details>
       {% endif %}
 
       <div class="space-y-2 max-h-[640px] overflow-y-auto pr-1">
         {% for p in people %}
-          <a href="{{ url_for('people', id=p.id, q=q, filter=flt) }}" class="block p-3.5 rounded-2xl border transition {% if selected and selected.id == p.id %}bg-blue-600/15 border-blue-500/50{% else %}bg-[#0e1726]/70 border-slate-800 hover:bg-slate-800/60{% endif %}">
+          <a href="{{ url_for('people', id=p.id, q=q, filter=flt) }}" class="block p-3.5 rounded-xl border backdrop-blur-md transition-all {% if selected and selected.id == p.id %}bg-sky-500/10 border-sky-500/50 shadow-sm{% else %}bg-white/85 dark:bg-[#12151C]/85 border-slate-200/80 dark:border-white/[0.08] hover:border-sky-500/35 hover:bg-slate-50 dark:hover:bg-white/[0.04]{% endif %}">
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0">
-                <div class="text-sm font-semibold text-white truncate">{{ p.name }}</div>
-                <div class="text-[11px] text-slate-400 truncate">{{ p.id_card or p.code }} · {{ p.island or p.region or 'No island' }}</div>
+                <div class="text-xs font-semibold text-slate-900 dark:text-white truncate">{{ p.name }}</div>
+                <div class="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">{{ p.id_card or p.code }} · {{ p.island or p.region or 'No island' }}</div>
               </div>
-              <span class="px-2 py-0.5 rounded-full text-[10px] bg-blue-500/15 text-blue-300 border border-blue-500/30">{{ link_counts.get(p.id, 0) }}</span>
+              <span class="px-2 py-0.5 rounded-md font-mono text-[10px] font-semibold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/25 shrink-0">{{ link_counts.get(p.id, 0) }}</span>
             </div>
           </a>
         {% else %}
-          <div class="glass rounded-2xl p-5 text-center text-xs text-slate-400">No matching people found.</div>
+          <div class="glass rounded-xl p-6 text-center text-xs text-slate-500 dark:text-slate-400">No matching people found.</div>
         {% endfor %}
       </div>
     </div>
 
-    <div class="lg:col-span-8 space-y-5">
+    <!-- Right Profile Details & Family Tree Column -->
+    <div class="lg:col-span-8 space-y-4">
       {% if selected %}
       <!-- Profile Details & Linked Accounts -->
-      <div class="glass rounded-2xl p-6 space-y-5">
-        <div class="pb-4 border-b border-slate-800">
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 class="text-xl font-semibold text-white">{{ selected.name }}</h2>
-            <span class="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">{{ selected.source or selected.tag }}</span>
-          </div>
-          <div class="text-xs font-mono text-slate-400 mt-1">
-            {{ selected.code }}{% if selected.id_card %} · ID: {{ selected.id_card }}{% endif %}{% if selected.atoll or selected.island %} · {{ selected.atoll }} {{ selected.island }}{% endif %}
+      <div class="glass rounded-xl p-5 sm:p-6 space-y-5 ops-reveal" style="--delay: 110ms;">
+        <div class="pb-4 border-b border-slate-200/80 dark:border-white/[0.08] flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="text-lg font-bold tracking-tight text-slate-900 dark:text-white">{{ selected.name }}</h2>
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">{{ selected.source or selected.tag }}</span>
+            </div>
+            <div class="text-xs font-mono text-slate-500 dark:text-slate-400 mt-1">
+              {{ selected.code }}{% if selected.id_card %} · ID: {{ selected.id_card }}{% endif %}{% if selected.atoll or selected.island %} · {{ selected.atoll }} {{ selected.island }}{% endif %}
+            </div>
           </div>
         </div>
 
@@ -85,151 +105,152 @@
         {% set populated = [] %}
         {% for lbl, val in fields %}{% if val %}{% set _ = populated.append((lbl, val)) %}{% endif %}{% endfor %}
         {% if populated %}
-        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 pb-4 border-b border-slate-800">
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 pb-4 border-b border-slate-200/80 dark:border-white/[0.08]">
           {% for lbl, val in populated %}
-          <div class="p-3 rounded-xl bg-slate-900/50 border border-slate-800/80">
-            <div class="text-[10px] uppercase tracking-wider text-slate-500">{{ lbl }}</div>
-            <div class="text-xs text-slate-100 font-medium mt-0.5 break-words">{{ val }}</div>
+          <div class="p-3 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/70 dark:border-white/[0.06]">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{{ lbl }}</div>
+            <div class="text-xs text-slate-900 dark:text-slate-100 font-medium mt-0.5 break-words">{{ val }}</div>
           </div>
           {% endfor %}
         </div>
         {% endif %}
 
         {% if selected.notes or selected.summary %}
-        <div class="pb-4 border-b border-slate-800">
-          <h3 class="text-xs uppercase tracking-wider text-slate-400 mb-1.5">Notes</h3>
-          <p class="text-sm text-slate-300 leading-relaxed whitespace-pre-line">{{ selected.notes or selected.summary }}</p>
+        <div class="pb-4 border-b border-slate-200/80 dark:border-white/[0.08]">
+          <h3 class="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Notes</h3>
+          <p class="text-xs text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">{{ selected.notes or selected.summary }}</p>
         </div>
         {% endif %}
 
         <!-- Linked Accounts -->
         <div>
-          <h3 class="text-sm font-semibold text-white mb-1">Linked Accounts</h3>
-          <p class="text-xs text-slate-400 mb-3">Tracked by permanent external ID so handle changes keep history intact.</p>
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white mb-0.5">Linked Accounts</h3>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mb-3">Tracked by permanent external ID so handle changes keep history intact.</p>
 
-          <div class="space-y-2.5 mb-4">
+          <div class="space-y-2 mb-4">
             {% for link in selected.accounts %}
               {% set acc = link.account %}
-              <div class="p-4 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div class="p-3.5 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/70 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-3">
                 <div class="space-y-1">
                   <div class="flex items-center gap-2">
-                    <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300">{{ acc.platform }}</span>
+                    <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/20">{{ acc.platform }}</span>
                     {% if acc.profile_url %}
-                      <a href="{{ acc.profile_url }}" target="_blank" rel="noopener noreferrer" class="text-sm font-semibold text-white hover:text-blue-400">{{ acc.current_username }}</a>
+                      <a href="{{ acc.profile_url }}" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-slate-900 dark:text-white hover:text-sky-500 transition-colors">{{ acc.current_username }}</a>
                     {% else %}
-                      <span class="text-sm font-semibold text-white">{{ acc.current_username }}</span>
+                      <span class="text-xs font-semibold text-slate-900 dark:text-white">{{ acc.current_username }}</span>
                     {% endif %}
                   </div>
-                  <div class="text-[11px] font-mono text-slate-400">Permanent ID: {{ acc.external_id }}</div>
+                  <div class="text-[11px] font-mono text-slate-500 dark:text-slate-400">Permanent ID: {{ acc.external_id }}</div>
                   {% if acc.history %}
                     <div class="text-[11px] text-slate-500">Past handles: {% for h in acc.history %}{{ h.old_username }}{% if not loop.last %}, {% endif %}{% endfor %}</div>
                   {% endif %}
                 </div>
                 <div class="flex items-center gap-2">
-                  <a href="{{ url_for('graph') }}" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs text-slate-200 border border-slate-700">Graph</a>
+                  <a href="{{ url_for('graph') }}" class="px-2.5 py-1 rounded-lg bg-white dark:bg-white/[0.05] text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-white/[0.1] hover:border-sky-500/40 transition-colors">Graph</a>
                   {% if user.is_super_admin or user.can_link %}
                     <form method="post" action="{{ url_for('unlink_account', person_id=selected.id, link_id=link.id) }}">
-                      <button type="submit" class="px-2.5 py-1 rounded-lg text-xs text-rose-300 hover:bg-rose-500/15 border border-rose-500/30">Unlink</button>
+                      <button type="submit" class="px-2.5 py-1 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-300 hover:bg-rose-500/15 border border-rose-500/30 transition-colors">Unlink</button>
                     </form>
                   {% endif %}
                 </div>
               </div>
             {% else %}
-              <div class="p-5 rounded-xl bg-slate-900/40 border border-dashed border-slate-700 text-xs text-slate-500 text-center">No linked accounts yet.</div>
+              <div class="p-5 rounded-xl bg-slate-50/60 dark:bg-[#0B0D11]/40 border border-dashed border-slate-300 dark:border-white/[0.12] text-xs text-slate-500 dark:text-slate-400 text-center">No linked accounts yet.</div>
             {% endfor %}
           </div>
 
           {% if user.is_super_admin or user.can_link %}
-          <form method="post" action="{{ url_for('link_account', person_id=selected.id) }}" class="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-3 border-t border-slate-800">
-            <select name="platform" class="px-2.5 py-2 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100">
+          <form method="post" action="{{ url_for('link_account', person_id=selected.id) }}" class="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-3 border-t border-slate-200/80 dark:border-white/[0.08]">
+            <select name="platform" class="px-2.5 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500">
               <option>Instagram</option>
               <option>X</option>
               <option>Facebook</option>
               <option>TikTok</option>
             </select>
-            <input name="username" required placeholder="@username" class="px-2.5 py-2 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
-            <input name="external_id" required placeholder="Permanent ID" class="px-2.5 py-2 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100 font-mono" />
-            <button type="submit" class="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white">Link Account</button>
+            <input name="username" required placeholder="@username" class="px-2.5 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+            <input name="external_id" required placeholder="Permanent ID" class="px-2.5 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+            <button type="submit" class="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors">Link Account</button>
           </form>
           {% endif %}
         </div>
       </div>
 
       <!-- ==================== FAMILY TREE VIEWER ==================== -->
-      <div class="glass rounded-2xl p-6 space-y-5">
+      <div class="glass rounded-xl p-5 sm:p-6 space-y-5 ops-reveal" style="--delay: 160ms;">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 class="text-sm font-semibold text-white">Family Tree</h3>
-            <p class="text-xs text-slate-400">Links are two-way—click any relative to re-center the tree on them.</p>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">Family Tree</h3>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Links are two-way—click any relative to re-center the tree on them.</p>
           </div>
           {% if user.is_super_admin or user.can_edit %}
-          <button type="button" id="btn-open-rel-modal" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium">
-            + Add Relative
+          <button type="button" id="btn-open-rel-modal" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition-colors flex items-center gap-1.5">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            <span>Add Relative</span>
           </button>
           {% endif %}
         </div>
 
         {% if family %}
-        <div class="rounded-xl bg-[#050a12]/80 border border-slate-800/80 p-5 space-y-4">
+        <div class="rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/75 border border-slate-200/80 dark:border-white/[0.08] p-5 space-y-4">
           <!-- PARENTS ROW -->
           <div class="flex flex-col items-center">
-            <div class="text-[10px] uppercase tracking-widest text-slate-500 mb-2">Parents</div>
+            <div class="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400 mb-2">Parents</div>
             <div class="flex flex-wrap justify-center gap-3">
               {% for item in family.parents %}
-                <div class="relative group px-3.5 py-2.5 rounded-xl bg-[#0e1726] border border-slate-700/80 hover:border-blue-500/60 transition min-w-[140px] text-center">
+                <div class="relative group px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] hover:border-sky-500/60 transition-colors min-w-[140px] text-center shadow-sm">
                   <a href="{{ url_for('people', id=item.person.id) }}" class="block">
-                    <div class="text-[10px] text-blue-400 font-medium uppercase">{{ item.label }}</div>
-                    <div class="text-xs font-semibold text-white mt-0.5">{{ item.person.name }}</div>
-                    <div class="text-[10px] text-slate-500 mt-0.5 truncate">{{ item.person.island or item.person.code }}</div>
+                    <div class="text-[10px] text-sky-600 dark:text-sky-400 font-semibold uppercase tracking-wider">{{ item.label }}</div>
+                    <div class="text-xs font-semibold text-slate-900 dark:text-white mt-0.5">{{ item.person.name }}</div>
+                    <div class="text-[10px] font-mono text-slate-500 mt-0.5 truncate">{{ item.person.island or item.person.code }}</div>
                   </a>
                   {% if user.is_super_admin or user.can_edit %}
                   <form method="post" action="{{ url_for('remove_relative', person_id=selected.id, rel_id=item.rel_id) }}" class="absolute -top-2 -right-2">
-                    <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-800 border border-slate-600 text-[10px] text-slate-300 hover:bg-rose-600 hover:text-white leading-none">×</button>
+                    <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/[0.15] text-[10px] text-slate-700 dark:text-slate-300 hover:bg-rose-600 hover:text-white hover:border-rose-500 leading-none transition-colors">×</button>
                   </form>
                   {% endif %}
                 </div>
               {% else %}
-                <span class="text-[11px] text-slate-600 italic">None linked</span>
+                <span class="text-[11px] text-slate-400 dark:text-slate-600 italic">None linked</span>
               {% endfor %}
             </div>
-            <div class="w-px h-5 bg-slate-700 mt-3"></div>
+            <div class="w-px h-5 bg-slate-300 dark:bg-white/[0.15] mt-3"></div>
           </div>
 
           <!-- CENTER ROW: SPOUSE + SELECTED + SIBLINGS -->
           <div class="flex flex-wrap items-center justify-center gap-3">
             {% for item in family.spouses %}
-              <div class="relative px-3.5 py-2.5 rounded-xl bg-[#0e1726] border border-violet-500/40 hover:border-violet-400 transition min-w-[130px] text-center">
+              <div class="relative px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#12151C] border border-violet-500/40 hover:border-violet-400 transition-colors min-w-[130px] text-center shadow-sm">
                 <a href="{{ url_for('people', id=item.person.id) }}" class="block">
-                  <div class="text-[10px] text-violet-300 font-medium uppercase">Spouse</div>
-                  <div class="text-xs font-semibold text-white mt-0.5">{{ item.person.name }}</div>
-                  <div class="text-[10px] text-slate-500 mt-0.5 truncate">{{ item.person.island or item.person.code }}</div>
+                  <div class="text-[10px] text-violet-600 dark:text-violet-300 font-semibold uppercase tracking-wider">Spouse</div>
+                  <div class="text-xs font-semibold text-slate-900 dark:text-white mt-0.5">{{ item.person.name }}</div>
+                  <div class="text-[10px] font-mono text-slate-500 mt-0.5 truncate">{{ item.person.island or item.person.code }}</div>
                 </a>
                 {% if user.is_super_admin or user.can_edit %}
                 <form method="post" action="{{ url_for('remove_relative', person_id=selected.id, rel_id=item.rel_id) }}" class="absolute -top-2 -right-2">
-                  <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-800 border border-slate-600 text-[10px] text-slate-300 hover:bg-rose-600 hover:text-white leading-none">×</button>
+                  <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/[0.15] text-[10px] text-slate-700 dark:text-slate-300 hover:bg-rose-600 hover:text-white hover:border-rose-500 leading-none transition-colors">×</button>
                 </form>
                 {% endif %}
               </div>
               <div class="w-4 h-px bg-violet-500/50 hidden sm:block"></div>
             {% endfor %}
 
-            <div class="px-4 py-3 rounded-xl bg-blue-600/20 border-2 border-blue-500 min-w-[160px] text-center shadow-lg shadow-blue-950/50">
-              <div class="text-[10px] text-blue-300 font-semibold uppercase tracking-wider">Selected</div>
-              <div class="text-sm font-semibold text-white mt-0.5">{{ selected.name }}</div>
-              <div class="text-[10px] text-slate-300 mt-0.5">{{ selected.island or selected.code }}</div>
+            <div class="px-4 py-3 rounded-xl bg-sky-500/15 border-2 border-sky-500 min-w-[160px] text-center shadow-md shadow-sky-950/20">
+              <div class="text-[10px] text-sky-600 dark:text-sky-300 font-bold uppercase tracking-wider">Selected</div>
+              <div class="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{{ selected.name }}</div>
+              <div class="text-[10px] font-mono text-slate-600 dark:text-slate-300 mt-0.5">{{ selected.island or selected.code }}</div>
             </div>
 
             {% for item in family.siblings %}
-              <div class="w-4 h-px bg-slate-700 hidden sm:block"></div>
-              <div class="relative px-3.5 py-2.5 rounded-xl bg-[#0e1726] border border-slate-700/80 hover:border-blue-500/60 transition min-w-[130px] text-center">
+              <div class="w-4 h-px bg-slate-300 dark:bg-white/[0.15] hidden sm:block"></div>
+              <div class="relative px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] hover:border-sky-500/60 transition-colors min-w-[130px] text-center shadow-sm">
                 <a href="{{ url_for('people', id=item.person.id) }}" class="block">
-                  <div class="text-[10px] text-sky-400 font-medium uppercase">Sibling</div>
-                  <div class="text-xs font-semibold text-white mt-0.5">{{ item.person.name }}</div>
-                  <div class="text-[10px] text-slate-500 mt-0.5 truncate">{{ item.person.island or item.person.code }}</div>
+                  <div class="text-[10px] text-sky-600 dark:text-sky-400 font-semibold uppercase tracking-wider">Sibling</div>
+                  <div class="text-xs font-semibold text-slate-900 dark:text-white mt-0.5">{{ item.person.name }}</div>
+                  <div class="text-[10px] font-mono text-slate-500 mt-0.5 truncate">{{ item.person.island or item.person.code }}</div>
                 </a>
                 {% if user.is_super_admin or user.can_edit %}
                 <form method="post" action="{{ url_for('remove_relative', person_id=selected.id, rel_id=item.rel_id) }}" class="absolute -top-2 -right-2">
-                  <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-800 border border-slate-600 text-[10px] text-slate-300 hover:bg-rose-600 hover:text-white leading-none">×</button>
+                  <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/[0.15] text-[10px] text-slate-700 dark:text-slate-300 hover:bg-rose-600 hover:text-white hover:border-rose-500 leading-none transition-colors">×</button>
                 </form>
                 {% endif %}
               </div>
@@ -238,24 +259,24 @@
 
           <!-- CHILDREN ROW -->
           <div class="flex flex-col items-center">
-            <div class="w-px h-5 bg-slate-700 mb-3"></div>
-            <div class="text-[10px] uppercase tracking-widest text-slate-500 mb-2">Children</div>
+            <div class="w-px h-5 bg-slate-300 dark:bg-white/[0.15] mb-3"></div>
+            <div class="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400 mb-2">Children</div>
             <div class="flex flex-wrap justify-center gap-3">
               {% for item in family.children %}
-                <div class="relative px-3.5 py-2.5 rounded-xl bg-[#0e1726] border border-slate-700/80 hover:border-blue-500/60 transition min-w-[140px] text-center">
+                <div class="relative px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] hover:border-sky-500/60 transition-colors min-w-[140px] text-center shadow-sm">
                   <a href="{{ url_for('people', id=item.person.id) }}" class="block">
-                    <div class="text-[10px] text-emerald-400 font-medium uppercase">Child</div>
-                    <div class="text-xs font-semibold text-white mt-0.5">{{ item.person.name }}</div>
-                    <div class="text-[10px] text-slate-500 mt-0.5 truncate">{{ item.person.island or item.person.code }}</div>
+                    <div class="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold uppercase tracking-wider">Child</div>
+                    <div class="text-xs font-semibold text-slate-900 dark:text-white mt-0.5">{{ item.person.name }}</div>
+                    <div class="text-[10px] font-mono text-slate-500 mt-0.5 truncate">{{ item.person.island or item.person.code }}</div>
                   </a>
                   {% if user.is_super_admin or user.can_edit %}
                   <form method="post" action="{{ url_for('remove_relative', person_id=selected.id, rel_id=item.rel_id) }}" class="absolute -top-2 -right-2">
-                    <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-800 border border-slate-600 text-[10px] text-slate-300 hover:bg-rose-600 hover:text-white leading-none">×</button>
+                    <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/[0.15] text-[10px] text-slate-700 dark:text-slate-300 hover:bg-rose-600 hover:text-white hover:border-rose-500 leading-none transition-colors">×</button>
                   </form>
                   {% endif %}
                 </div>
               {% else %}
-                <span class="text-[11px] text-slate-600 italic">None linked</span>
+                <span class="text-[11px] text-slate-400 dark:text-slate-600 italic">None linked</span>
               {% endfor %}
             </div>
           </div>
@@ -263,17 +284,17 @@
 
         <!-- SAME HOUSEHOLD SHORTCUT -->
         {% if family.household %}
-        <div class="pt-2">
-          <div class="text-xs font-semibold text-slate-300 mb-2">Same Household Suggestions ({{ selected.house_name }})</div>
+        <div class="pt-1">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Same Household Suggestions ({{ selected.house_name }})</div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {% for h in family.household %}
-            <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-900/50 border border-slate-800/80">
+            <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/70 dark:border-white/[0.06]">
               <a href="{{ url_for('people', id=h.id) }}" class="min-w-0">
-                <div class="text-xs font-medium text-slate-100 truncate hover:text-blue-400">{{ h.name }}</div>
-                <div class="text-[10px] text-slate-500 truncate">{{ h.id_card or h.code }}{% if h.birthdate %} · {{ h.birthdate }}{% endif %}</div>
+                <div class="text-xs font-medium text-slate-900 dark:text-slate-100 truncate hover:text-sky-500 transition-colors">{{ h.name }}</div>
+                <div class="text-[10px] font-mono text-slate-500 truncate">{{ h.id_card or h.code }}{% if h.birthdate %} · {{ h.birthdate }}{% endif %}</div>
               </a>
               {% if user.is_super_admin or user.can_edit %}
-              <button type="button" data-quick-link-id="{{ h.id }}" data-quick-link-name="{{ h.name }}" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-blue-600 text-[11px] text-slate-200 hover:text-white border border-slate-700 transition flex-shrink-0">
+              <button type="button" data-quick-link-id="{{ h.id }}" data-quick-link-name="{{ h.name }}" class="px-2.5 py-1 rounded-lg bg-white dark:bg-white/[0.06] hover:bg-sky-600 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:text-white border border-slate-200 dark:border-white/[0.1] hover:border-sky-500 transition-colors shrink-0">
                 + Link
               </button>
               {% endif %}
@@ -287,16 +308,16 @@
 
       <!-- Add Relative Modal (Multi-Select Bulk Linking) -->
       {% if user.is_super_admin or user.can_edit %}
-      <div id="rel-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-        <div class="glass rounded-2xl w-full max-w-md p-6 border border-slate-700 space-y-4">
+      <div id="rel-modal" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="w-full max-w-md rounded-2xl p-6 bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] shadow-2xl space-y-4">
           <div class="flex items-center justify-between">
-            <h3 class="text-base font-semibold text-white">Add Relatives for {{ selected.name }}</h3>
-            <button type="button" id="rel-modal-close" class="text-slate-400 hover:text-white text-lg leading-none">×</button>
+            <h3 class="text-sm font-bold text-slate-900 dark:text-white">Add Relatives for {{ selected.name }}</h3>
+            <button type="button" id="rel-modal-close" class="text-slate-400 hover:text-slate-900 dark:hover:text-white text-lg leading-none">×</button>
           </div>
           <form method="post" action="{{ url_for('add_relatives_bulk', person_id=selected.id) }}" class="space-y-3" id="rel-bulk-form">
             <div>
-              <label class="block text-xs text-slate-400 mb-1">1. They are {{ selected.name }}'s...</label>
-              <select name="relation_type" class="w-full px-3 py-2 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100">
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">1. They are {{ selected.name }}'s...</label>
+              <select name="relation_type" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500">
                 <option value="sibling">Sibling(s)</option>
                 <option value="child">Child / Children</option>
                 <option value="father">Father</option>
@@ -306,25 +327,25 @@
             </div>
 
             <div>
-              <label class="block text-xs text-slate-400 mb-1">2. Search & click to add one or many people</label>
-              <input id="rel-search-input" type="text" autocomplete="off" placeholder="Search name, ID card, phone, house..." class="w-full px-3 py-2 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">2. Search &amp; click to add one or many people</label>
+              <input id="rel-search-input" type="text" autocomplete="off" placeholder="Search name, ID card, phone, house..." class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
               <div id="rel-search-results" class="mt-1.5 max-h-44 overflow-y-auto space-y-1"></div>
             </div>
 
             <div id="rel-selected-wrap" class="hidden space-y-1.5">
-              <div class="text-[11px] font-medium text-blue-300">Selected to link (<span id="rel-selected-count">0</span>):</div>
-              <div id="rel-selected-chips" class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded-xl bg-slate-950/60 border border-slate-800"></div>
+              <div class="text-[11px] font-semibold text-sky-600 dark:text-sky-300">Selected to link (<span id="rel-selected-count">0</span>):</div>
+              <div id="rel-selected-chips" class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded-xl bg-slate-50 dark:bg-[#0B0D11]/70 border border-slate-200 dark:border-white/[0.08]"></div>
               <div id="rel-hidden-inputs"></div>
             </div>
 
             <div>
-              <label class="block text-xs text-slate-400 mb-1">Optional note (applies to all selected)</label>
-              <input name="note" type="text" placeholder="e.g. Same family record" class="w-full px-3 py-2 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Optional note (applies to all selected)</label>
+              <input name="note" type="text" placeholder="e.g. Same family record" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
             </div>
 
             <div class="flex justify-end gap-2 pt-2">
-              <button type="button" id="rel-modal-cancel" class="px-3.5 py-2 rounded-lg text-xs text-slate-300 hover:bg-slate-800">Cancel</button>
-              <button type="submit" id="rel-submit-btn" disabled class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-xs font-medium text-white">Save Links</button>
+              <button type="button" id="rel-modal-cancel" class="px-3.5 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]">Cancel</button>
+              <button type="submit" id="rel-submit-btn" disabled class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-xs font-semibold text-white transition-colors">Save Links</button>
             </div>
           </form>
         </div>
@@ -345,7 +366,7 @@
           const submitBtn = document.getElementById('rel-submit-btn');
           const excludeId = {{ selected.id }};
 
-          const picked = new Map(); // id -> name
+          const picked = new Map();
 
           function renderPicked() {
             const count = picked.size;
@@ -358,8 +379,8 @@
             hiddenInputs.innerHTML = '';
             picked.forEach((name, id) => {
               const chip = document.createElement('span');
-              chip.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-600/20 border border-blue-500/40 text-[11px] text-blue-200';
-              chip.innerHTML = `<span>${name.replace(/</g, '&lt;')}</span><button type="button" data-unpick="${id}" class="text-blue-300 hover:text-white leading-none">×</button>`;
+              chip.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-500/35 text-[11px] font-medium text-sky-700 dark:text-sky-200';
+              chip.innerHTML = `<span>${name.replace(/</g, '&lt;')}</span><button type="button" data-unpick="${id}" class="text-sky-500 hover:text-sky-900 dark:hover:text-white leading-none">×</button>`;
               chipsEl.appendChild(chip);
 
               const inp = document.createElement('input');
@@ -418,22 +439,22 @@
               resultsEl.innerHTML = list.map(p => {
                 const isAdded = picked.has(String(p.id));
                 const meta = [p.id_card || p.code, p.house_name, p.island].filter(Boolean).join(' · ');
-                return `<button type="button" data-pick-id="${p.id}" data-pick-name="${p.name.replace(/"/g, '&quot;')}" class="w-full text-left px-2.5 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 transition ${
-                  isAdded ? 'bg-blue-600/20 border-blue-500/40' : 'bg-slate-900 hover:bg-slate-800 border-slate-800'
+                return `<button type="button" data-pick-id="${p.id}" data-pick-name="${p.name.replace(/"/g, '&quot;')}" class="w-full text-left px-2.5 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 transition-colors ${
+                  isAdded ? 'bg-sky-500/15 border-sky-500/40' : 'bg-slate-50 dark:bg-[#0B0D11]/70 hover:bg-slate-100 dark:hover:bg-white/[0.06] border-slate-200 dark:border-white/[0.08]'
                 }">
                   <div class="min-w-0">
-                    <div class="text-slate-100 font-medium truncate">${p.name.replace(/</g, '&lt;')}</div>
-                    <div class="text-[10px] text-slate-400 truncate">${meta}</div>
+                    <div class="text-slate-900 dark:text-slate-100 font-medium truncate">${p.name.replace(/</g, '&lt;')}</div>
+                    <div class="text-[10px] font-mono text-slate-500 truncate">${meta}</div>
                   </div>
-                  <span class="text-[10px] font-medium ${isAdded ? 'text-blue-300' : 'text-slate-400'}">${isAdded ? 'Added ✓' : '+ Add'}</span>
+                  <span class="text-[10px] font-semibold ${isAdded ? 'text-sky-600 dark:text-sky-300' : 'text-slate-500'}">${isAdded ? 'Added ✓' : '+ Add'}</span>
                 </button>`;
               }).join('');
               resultsEl.querySelectorAll('[data-pick-id]').forEach(b => {
                 b.addEventListener('click', () => {
                   addPicked(b.dataset.pickId, b.dataset.pickName);
                   const badge = b.querySelector('span');
-                  if (badge) { badge.textContent = 'Added ✓'; badge.className = 'text-[10px] font-medium text-blue-300'; }
-                  b.className = 'w-full text-left px-2.5 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 transition bg-blue-600/20 border-blue-500/40';
+                  if (badge) { badge.textContent = 'Added ✓'; badge.className = 'text-[10px] font-semibold text-sky-600 dark:text-sky-300'; }
+                  b.className = 'w-full text-left px-2.5 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 transition-colors bg-sky-500/15 border-sky-500/40';
                 });
               });
             }, 220);
@@ -443,7 +464,7 @@
       {% endif %}
 
       {% else %}
-      <div class="glass rounded-2xl p-10 text-center text-sm text-slate-400">Select or add a person record to view their profile, Linked Accounts, and Family Tree.</div>
+      <div class="glass rounded-xl p-10 text-center text-xs text-slate-500 dark:text-slate-400 ops-reveal" style="--delay: 110ms;">Select or add a person record to view their profile, Linked Accounts, and Family Tree.</div>
       {% endif %}
     </div>
   </div>
