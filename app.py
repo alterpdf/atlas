@@ -72,7 +72,7 @@ class User(Base):
     __tablename__ = "users"
     id = Column(Integer, primary_key=True)
     name = Column(String(120), nullable=False)
-    email = Column(String(180), unique=True, nullable=False, index=True)
+    username = Column(String(120), unique=True, nullable=False, index=True)
     password_hash = Column(String(255), nullable=False)
     is_super_admin = Column(Boolean, default=False, nullable=False)
     must_change_password = Column(Boolean, default=True, nullable=False)
@@ -170,6 +170,32 @@ class AuditLog(Base):
 Base.metadata.create_all(bind=engine)
 
 
+def run_light_migrations():
+    """Safely add username column if upgrading an older email-based database."""
+    from sqlalchemy import inspect, text
+    inspector = inspect(engine)
+    if "users" not in inspector.get_table_names():
+        return
+    cols = {c["name"] for c in inspector.get_columns("users")}
+    with engine.begin() as conn:
+        if "username" not in cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN username VARCHAR(120)"))
+            if "email" in cols:
+                conn.execute(text("UPDATE users SET username = email WHERE username IS NULL"))
+            try:
+                conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users (username)"))
+            except Exception:
+                pass
+        if "email" in cols and not raw_db_url.startswith("sqlite"):
+            try:
+                conn.execute(text("ALTER TABLE users ALTER COLUMN email DROP NOT NULL"))
+            except Exception:
+                pass
+
+
+run_light_migrations()
+
+
 # ---------------------------------------------------------------------------
 # Helpers & Security Decorators
 # ---------------------------------------------------------------------------
@@ -254,14 +280,14 @@ def setup():
         return redirect(url_for("login"))
     if request.method == "POST":
         name = request.form.get("name", "").strip() or "Super Admin"
-        email = request.form.get("email", "").strip().lower()
+        username = request.form.get("username", "").strip().lower()
         pw = request.form.get("password", "")
-        if not email or not password_is_valid(pw):
-            flash("Enter an email and a password with 10+ chars, 1 number, and 1 symbol.", "warn")
+        if not username or not password_is_valid(pw):
+            flash("Enter a username and a password with 10+ chars, 1 number, and 1 symbol.", "warn")
             return render_template("setup.html")
         admin = User(
             name=name,
-            email=email,
+            username=username,
             password_hash=generate_password_hash(pw),
             is_super_admin=True,
             must_change_password=False,
@@ -281,7 +307,7 @@ def setup():
         session["user_id"] = admin.id
         session["user_name"] = admin.name
         session["device_token"] = token
-        log_audit(db, "auth", f"Initial Super Admin account created ({admin.email})", actor=admin.name)
+        log_audit(db, "auth", f"Initial Super Admin account created ({admin.username})", actor=admin.name)
         flash("Super Admin account created. Public setup is now locked.", "success")
         return redirect(url_for("dashboard"))
     return render_template("setup.html")
@@ -296,12 +322,12 @@ def login():
         return redirect(url_for("dashboard"))
 
     if request.method == "POST":
-        email = request.form.get("email", "").strip().lower()
+        username = request.form.get("username", "").strip().lower()
         pw = request.form.get("password", "")
-        user = db.query(User).filter_by(email=email).first()
+        user = db.query(User).filter_by(username=username).first()
         if not user or not check_password_hash(user.password_hash, pw):
-            log_audit(db, "auth", f"Failed login attempt for {email or 'unknown'}", actor="Anonymous")
-            flash("Incorrect email or password.", "warn")
+            log_audit(db, "auth", f"Failed login attempt for {username or 'unknown'}", actor="Anonymous")
+            flash("Incorrect username or password.", "warn")
             return render_template("login.html")
 
         # Device check: auto-approve user's first device; require admin approval for new ones
@@ -595,17 +621,17 @@ def admin():
 def admin_create_member():
     db = get_db()
     name = request.form.get("name", "").strip()
-    email = request.form.get("email", "").strip().lower()
-    if not name or not email:
-        flash("Name and email are required.", "warn")
+    username = request.form.get("username", "").strip().lower()
+    if not name or not username:
+        flash("Name and username are required.", "warn")
         return redirect(url_for("admin", tab="members"))
-    if db.query(User).filter_by(email=email).first():
-        flash("A member with that email already exists.", "warn")
+    if db.query(User).filter_by(username=username).first():
+        flash("A member with that username already exists.", "warn")
         return redirect(url_for("admin", tab="members"))
     temp_pw = generate_temp_password()
     m = User(
         name=name,
-        email=email,
+        username=username,
         password_hash=generate_password_hash(temp_pw),
         is_super_admin=False,
         must_change_password=True,
@@ -614,7 +640,7 @@ def admin_create_member():
     )
     db.add(m)
     db.commit()
-    log_audit(db, "admin", f"Created member account {name} ({email})")
+    log_audit(db, "admin", f"Created member account {name} ({username})")
     flash(f"Created {name}! Temporary password (share privately): {temp_pw}", "success")
     return redirect(url_for("admin", tab="members"))
 

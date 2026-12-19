@@ -16,7 +16,7 @@
   {% if tab == 'members' %}
     <form method="post" action="{{ url_for('admin_create_member') }}" class="glass rounded-2xl p-4 flex flex-wrap gap-2 items-center">
       <input name="name" required placeholder="Member name" class="px-3 py-1.5 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
-      <input name="email" type="email" required placeholder="member@domain.com" class="px-3 py-1.5 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
+      <input name="username" type="text" required placeholder="Username (e.g. member2)" class="px-3 py-1.5 rounded-lg text-xs bg-slate-950 border border-slate-700 text-slate-100" />
       <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white">+ Add Member</button>
     </form>
 
@@ -26,7 +26,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
           <div>
             <div class="text-sm font-semibold text-white">{{ m.name }} <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 ml-1">{{ 'Super Admin' if m.is_super_admin else 'Member' }}</span></div>
-            <div class="text-xs text-slate-400">{{ m.email }}</div>
+            <div class="text-xs text-slate-400 font-mono">@{{ m.username }}</div>
           </div>
           <form method="post" action="{{ url_for('admin_reset_password', user_id=m.id) }}">
             <button type="submit" class="px-3 py-1 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">Reset Password</button>
