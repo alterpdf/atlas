@@ -973,6 +973,315 @@ def get_family_tree(db, person):
     }
 
 
+def _role_with_sex(sex: str, male: str, female: str, neutral: str) -> str:
+    s = (sex or "").strip().lower()
+    if s.startswith("m"):
+        return male
+    if s.startswith("f"):
+        return female
+    return neutral
+
+
+def get_extended_family_tree(db, root_person, max_hops: int = 4, max_nodes: int = 160):
+    """BFS across all indexed family links to build a full multi-generation clan tree."""
+    from collections import deque
+
+    root_id = root_person.id
+    max_hops = max(1, min(int(max_hops or 4), 6))
+
+    # 1. Discover subgraph edges layer by layer (fast indexed IN queries)
+    visited = {root_id}
+    frontier = {root_id}
+    edges_by_id = {}
+    truncated = False
+
+    for _hop in range(max_hops):
+        if not frontier or len(visited) >= max_nodes:
+            break
+        batch = list(frontier)
+        rels = (
+            db.query(PersonRelationship)
+            .filter(
+                or_(
+                    PersonRelationship.person_a_id.in_(batch),
+                    PersonRelationship.person_b_id.in_(batch),
+                )
+            )
+            .all()
+        )
+        next_frontier = set()
+        for r in rels:
+            edges_by_id[r.id] = r
+            for nid in (r.person_a_id, r.person_b_id):
+                if nid not in visited:
+                    if len(visited) >= max_nodes:
+                        truncated = True
+                        break
+                    visited.add(nid)
+                    next_frontier.add(nid)
+        frontier = next_frontier
+
+    # Load all discovered Person records in one query
+    persons = {
+        p.id: p
+        for p in db.query(Person).filter(Person.id.in_(list(visited))).all()
+    }
+
+    # Build directed adjacency helpers for generation + relationship inference
+    # For each edge: parent_of[p] -> set(child), child_of[c] -> set(parent), spouse_of[a] -> set(b), sibling_of[a] -> set(b)
+    parents_of = {pid: set() for pid in persons}
+    children_of = {pid: set() for pid in persons}
+    spouses_of = {pid: set() for pid in persons}
+    siblings_of = {pid: set() for pid in persons}
+    direct_rel = {}  # other_id -> (label, rel_id)
+
+    adj = {pid: [] for pid in persons}  # (other_id, gen_delta, edge_kind)
+
+    for r in edges_by_id.values():
+        a, b = r.person_a_id, r.person_b_id
+        if a not in persons or b not in persons:
+            continue
+        t = (r.relation_type or "").lower()
+        if t in ("father", "mother"):
+            # a is parent of b
+            parents_of[b].add(a)
+            children_of[a].add(b)
+            adj[b].append((a, -1, t))
+            adj[a].append((b, +1, "child"))
+            if b == root_id:
+                direct_rel[a] = ("Father" if t == "father" else "Mother", r.id)
+            elif a == root_id:
+                direct_rel[b] = ("Child", r.id)
+        elif t == "child":
+            # a is child of b
+            children_of[b].add(a)
+            parents_of[a].add(b)
+            adj[b].append((a, +1, "child"))
+            adj[a].append((b, -1, "parent"))
+            if b == root_id:
+                direct_rel[a] = ("Child", r.id)
+            elif a == root_id:
+                direct_rel[b] = (_parent_label_from_sex(persons[b].sex), r.id)
+        elif t == "spouse":
+            spouses_of[a].add(b)
+            spouses_of[b].add(a)
+            adj[a].append((b, 0, "spouse"))
+            adj[b].append((a, 0, "spouse"))
+            if a == root_id:
+                direct_rel[b] = ("Spouse", r.id)
+            elif b == root_id:
+                direct_rel[a] = ("Spouse", r.id)
+        elif t == "sibling":
+            siblings_of[a].add(b)
+            siblings_of[b].add(a)
+            adj[a].append((b, 0, "sibling"))
+            adj[b].append((a, 0, "sibling"))
+            if a == root_id:
+                direct_rel[b] = ("Sibling", r.id)
+            elif b == root_id:
+                direct_rel[a] = ("Sibling", r.id)
+
+    # 2. BFS shortest path & generation offset from root
+    dist = {root_id: 0}
+    gen = {root_id: 0}
+    parent_hop = {root_id: None}
+    q = deque([root_id])
+    while q:
+        curr = q.popleft()
+        for nxt, delta, kind in adj.get(curr, []):
+            if nxt not in dist:
+                dist[nxt] = dist[curr] + 1
+                gen[nxt] = gen[curr] + delta
+                parent_hop[nxt] = (curr, kind)
+                q.append(nxt)
+
+    # 3. Compute smart kinship labels (grandparents, aunts/uncles, cousins, half/step, in-laws, nieces/nephews)
+    root_parents = parents_of.get(root_id, set())
+    root_spouses = spouses_of.get(root_id, set())
+    root_siblings = set(siblings_of.get(root_id, set()))
+    # Include inferred siblings (share at least 1 parent with root)
+    for par in root_parents:
+        for ch in children_of.get(par, set()):
+            if ch != root_id:
+                root_siblings.add(ch)
+
+    grandparents = set()
+    aunts_uncles = set()
+    step_parents = set()
+    for par in root_parents:
+        grandparents.update(parents_of.get(par, set()))
+        for sp in spouses_of.get(par, set()):
+            if sp != root_id and sp not in root_parents:
+                step_parents.add(sp)
+        for sib in siblings_of.get(par, set()):
+            if sib != par and sib not in root_parents:
+                aunts_uncles.add(sib)
+        for gp in parents_of.get(par, set()):
+            for ch in children_of.get(gp, set()):
+                if ch != par and ch not in root_parents:
+                    aunts_uncles.add(ch)
+
+    # Also include spouses of aunts/uncles
+    aunt_uncle_spouses = set()
+    for au in aunts_uncles:
+        for sp in spouses_of.get(au, set()):
+            if sp not in root_parents and sp != root_id:
+                aunt_uncle_spouses.add(sp)
+
+    cousins = set()
+    for au in aunts_uncles:
+        for ch in children_of.get(au, set()):
+            if ch != root_id and ch not in root_siblings:
+                cousins.add(ch)
+
+    step_siblings = set()
+    for sp in step_parents:
+        for ch in children_of.get(sp, set()):
+            if ch != root_id and ch not in root_siblings:
+                step_siblings.add(ch)
+
+    nieces_nephews = set()
+    for sib in root_siblings:
+        nieces_nephews.update(children_of.get(sib, set()))
+
+    root_children = children_of.get(root_id, set())
+    grandchildren = set()
+    for ch in root_children:
+        grandchildren.update(children_of.get(ch, set()))
+
+    step_children = set()
+    in_law_parents = set()
+    in_law_siblings = set()
+    for sp in root_spouses:
+        for ch in children_of.get(sp, set()):
+            if ch != root_id and ch not in root_children:
+                step_children.add(ch)
+        in_law_parents.update(parents_of.get(sp, set()))
+        in_law_siblings.update(siblings_of.get(sp, set()))
+
+    def classify(pid: int):
+        p = persons[pid]
+        if pid == root_id:
+            return "Selected", "center", "", True
+        if pid in direct_rel:
+            lbl, rid = direct_rel[pid]
+            if lbl == "Sibling" and root_parents and parents_of.get(pid):
+                shared = root_parents & parents_of[pid]
+                if len(shared) == 1 and len(root_parents) >= 2 and len(parents_of[pid]) >= 2:
+                    s_name = persons[next(iter(shared))].name.split()[0]
+                    return "Half-Sibling", "half", f"shares {s_name}", True
+            return lbl, lbl.lower(), "", True
+
+        # Inferred relationships
+        if pid in step_parents:
+            return _role_with_sex(p.sex, "Step-Father", "Step-Mother", "Step-Parent"), "step", "spouse of parent", False
+        if pid in grandparents:
+            return _role_with_sex(p.sex, "Grandfather", "Grandmother", "Grandparent"), "grandparent", "parent of parent", False
+        if pid in root_siblings:
+            shared = root_parents & parents_of.get(pid, set())
+            if shared and len(shared) == 1 and (len(root_parents) >= 2 or len(parents_of.get(pid, set())) >= 2):
+                s_name = persons[next(iter(shared))].name.split()[0]
+                return "Half-Sibling", "half", f"shares {s_name}", False
+            if shared:
+                return "Sibling", "sibling", "same parents", False
+        if pid in step_siblings:
+            return "Step-Sibling", "step", "child of step-parent", False
+        if pid in aunts_uncles:
+            return _role_with_sex(p.sex, "Uncle", "Aunt", "Aunt/Uncle"), "extended", "sibling of parent", False
+        if pid in aunt_uncle_spouses:
+            return _role_with_sex(p.sex, "Uncle", "Aunt", "Aunt/Uncle"), "extended", "spouse of aunt/uncle", False
+        if pid in cousins:
+            return "Cousin", "cousin", "child of aunt/uncle", False
+        if pid in step_children:
+            return "Step-Child", "step", "child of spouse", False
+        if pid in nieces_nephews:
+            return _role_with_sex(p.sex, "Nephew", "Niece", "Niece/Nephew"), "extended", "child of sibling", False
+        if pid in grandchildren:
+            return "Grandchild", "grandchild", "child of child", False
+        if pid in in_law_parents:
+            return _role_with_sex(p.sex, "Father-in-Law", "Mother-in-Law", "Parent-in-Law"), "inlaw", "parent of spouse", False
+        if pid in in_law_siblings:
+            return _role_with_sex(p.sex, "Brother-in-Law", "Sister-in-Law", "Sibling-in-Law"), "inlaw", "sibling of spouse", False
+
+        g = gen.get(pid, 0)
+        via_info = parent_hop.get(pid)
+        via_txt = f"via {persons[via_info[0]].name.split()[0]}" if (via_info and via_info[0] in persons) else ""
+        if g <= -3:
+            return "Great-Grandparent", "grandparent", via_txt, False
+        if g == -2:
+            return _role_with_sex(p.sex, "Grandfather", "Grandmother", "Grandparent"), "grandparent", via_txt, False
+        if g >= 3:
+            return "Great-Grandchild", "grandchild", via_txt, False
+        if g == 2:
+            return "Grandchild", "grandchild", via_txt, False
+        return "Relative", "extended", via_txt, False
+
+    nodes = []
+    for pid, p in persons.items():
+        if pid not in gen:
+            continue
+        role, category, via, is_direct = classify(pid)
+        nodes.append({
+            "id": p.id,
+            "name": p.name,
+            "code": p.code,
+            "id_card": p.id_card,
+            "house_name": p.house_name,
+            "island": p.island,
+            "sex": p.sex,
+            "birthdate": p.birthdate,
+            "gen": gen[pid],
+            "dist": dist[pid],
+            "role": role,
+            "category": category,
+            "via": via,
+            "is_direct": is_direct,
+            "is_center": pid == root_id,
+            "profile_url": url_for("person_profile", person_id=p.id),
+            "family_url": url_for("person_family", person_id=p.id),
+        })
+
+    # Sort cleanly inside each generation
+    cat_order = {
+        "center": 0, "spouse": 1, "sibling": 2, "half": 3, "step": 4,
+        "inlaw": 5, "father": 0, "mother": 1, "parent": 2, "grandparent": 0,
+        "child": 0, "extended": 6, "cousin": 7, "grandchild": 0,
+    }
+    nodes.sort(key=lambda n: (n["gen"], cat_order.get(n["category"], 9), n["name"].lower()))
+
+    edges = []
+    for r in edges_by_id.values():
+        if r.person_a_id in gen and r.person_b_id in gen:
+            edges.append({
+                "id": r.id,
+                "source": r.person_a_id,
+                "target": r.person_b_id,
+                "type": (r.relation_type or "").lower(),
+                "is_direct": (r.person_a_id == root_id or r.person_b_id == root_id),
+            })
+
+    return {
+        "ok": True,
+        "center_id": root_id,
+        "nodes": nodes,
+        "edges": edges,
+        "truncated": truncated,
+        "max_hops": max_hops,
+    }
+
+
+@app.route("/api/people/<int:person_id>/family/extended")
+@login_required
+@perm_required("can_search")
+def api_family_extended(person_id):
+    db = get_db()
+    person = db.get(Person, person_id)
+    if not person:
+        return jsonify({"ok": False, "error": "Person not found."}), 404
+    hops = request.args.get("hops", default=4, type=int)
+    return jsonify(get_extended_family_tree(db, person, max_hops=hops))
+
+
 # ---------------------------------------------------------------------------
 # Cascading Location Dropdown APIs (Atoll -> Island -> House Name)
 # ---------------------------------------------------------------------------

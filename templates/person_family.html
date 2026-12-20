@@ -14,10 +14,11 @@
     touch-action: none;
   }
   #ft-viewport.is-dragging { cursor: grabbing; }
-  .ft-node {
-    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 180ms ease;
+  .ft-node, .ext-node {
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, opacity 180ms ease, box-shadow 180ms ease;
   }
-  .ft-node:hover { transform: translateY(-2px); }
+  .ft-node:hover, .ext-node:hover { transform: translateY(-2px); }
+  .ext-dimmed { opacity: 0.22 !important; }
   .ft-center-glow {
     box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.55), 0 12px 32px -12px rgba(14, 165, 233, 0.45);
   }
@@ -32,15 +33,9 @@
     pointer-events: auto;
     transform: scale(1);
   }
-  .ft-drop-zone.is-over {
-    transform: scale(1.03) !important;
-  }
-  .dock-card[draggable="true"] {
-    cursor: grab;
-  }
-  .dock-card[draggable="true"]:active {
-    cursor: grabbing;
-  }
+  .ft-drop-zone.is-over { transform: scale(1.03) !important; }
+  .dock-card[draggable="true"] { cursor: grab; }
+  .dock-card[draggable="true"]:active { cursor: grabbing; }
 </style>
 
 {% set n_parents = family.parents | length %}
@@ -54,7 +49,7 @@
 <div id="ft-toast" class="hidden fixed bottom-5 right-5 z-[60] px-4 py-2.5 rounded-xl text-xs font-semibold shadow-xl border backdrop-blur-md transition-all"></div>
 
 <div class="flex flex-col xl:flex-row gap-4 items-start">
-  <!-- MAIN FAMILY TREE CANVAS -->
+  <!-- MAIN FAMILY TREE PANEL -->
   <div class="flex-1 min-w-0 w-full glass rounded-xl p-5 sm:p-6 space-y-4 ops-reveal" style="--delay: 80ms;">
     <!-- Header & Toolbar -->
     <div class="flex flex-wrap items-center justify-between gap-3">
@@ -63,13 +58,29 @@
           <i data-lucide="git-fork" class="w-4 h-4 text-sky-500"></i>
           <span>Family Tree</span>
         </h2>
-        <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-          {% if can_edit %}Drag people from the side dock onto the tree, or click a card to open their profile.{% else %}Drag to pan, zoom to inspect, click any card to open their profile.{% endif %}
+        <p id="ft-subtitle" class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+          {% if can_edit %}Drag people from the side dock onto the tree, or switch to Extended to see everyone connected.{% else %}Switch to Extended to see grandparents, aunts, uncles, cousins, and more.{% endif %}
         </p>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <div class="inline-flex items-center rounded-xl bg-slate-100 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] p-0.5 text-xs">
+        <!-- View Mode Toggle -->
+        <div class="inline-flex items-center rounded-xl bg-slate-100 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] p-0.5 text-[11px] font-semibold">
+          <button type="button" data-mode="immediate" class="ft-mode-btn px-2.5 py-1.5 rounded-lg bg-sky-600 text-white transition-colors">Immediate</button>
+          <button type="button" data-mode="extended" class="ft-mode-btn px-2.5 py-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors">Extended</button>
+          <button type="button" data-mode="list" class="ft-mode-btn px-2.5 py-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors">List</button>
+        </div>
+
+        <!-- Hops Selector (shown in Extended & List modes) -->
+        <select id="ft-hops-select" title="How many links deep to scan" class="hidden px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-slate-100 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 focus:outline-none focus:border-sky-500">
+          <option value="2">2 hops</option>
+          <option value="3">3 hops</option>
+          <option value="4" selected>4 hops</option>
+          <option value="6">All (6 hops)</option>
+        </select>
+
+        <!-- Zoom Controls -->
+        <div id="ft-zoom-controls" class="inline-flex items-center rounded-xl bg-slate-100 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] p-0.5 text-xs">
           <button type="button" id="ft-zoom-out" title="Zoom out" class="w-7 h-7 flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/[0.08] transition-colors">
             <i data-lucide="minus" class="w-3.5 h-3.5"></i>
           </button>
@@ -77,9 +88,9 @@
           <button type="button" id="ft-zoom-in" title="Zoom in" class="w-7 h-7 flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/[0.08] transition-colors">
             <i data-lucide="plus" class="w-3.5 h-3.5"></i>
           </button>
-          <button type="button" id="ft-zoom-reset" title="Reset view" class="px-2 h-7 flex items-center gap-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/[0.08] border-l border-slate-200/80 dark:border-white/[0.08] ml-0.5 transition-colors">
+          <button type="button" id="ft-zoom-fit" title="Fit entire tree" class="px-2 h-7 flex items-center gap-1 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/[0.08] border-l border-slate-200/80 dark:border-white/[0.08] ml-0.5 transition-colors">
             <i data-lucide="maximize-2" class="w-3 h-3"></i>
-            <span class="hidden sm:inline">Center</span>
+            <span class="hidden sm:inline">Fit</span>
           </button>
         </div>
 
@@ -92,8 +103,8 @@
       </div>
     </div>
 
-    <!-- Stats Strip -->
-    <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+    <!-- Stats Strip (Immediate) -->
+    <div id="ft-stats-immediate" class="grid grid-cols-2 sm:grid-cols-5 gap-2">
       <div class="px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/70 dark:border-white/[0.06] flex items-center justify-between">
         <span class="text-[10px] font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">Parents</span>
         <span class="text-sm font-extrabold font-mono text-slate-900 dark:text-white">{{ n_parents }}</span>
@@ -111,23 +122,33 @@
         <span class="text-sm font-extrabold font-mono text-slate-900 dark:text-white">{{ n_children }}</span>
       </div>
       <div class="col-span-2 sm:col-span-1 px-3 py-2 rounded-xl bg-sky-500/10 border border-sky-500/25 flex items-center justify-between">
-        <span class="text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">Total</span>
+        <span class="text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">Direct</span>
         <span class="text-sm font-extrabold font-mono text-sky-700 dark:text-sky-200">{{ n_total }}</span>
       </div>
     </div>
 
-    <!-- Interactive Generational Canvas -->
-    <div id="ft-viewport" data-person-id="{{ selected.id }}" class="relative w-full min-h-[500px] rounded-2xl bg-slate-50/95 dark:bg-[#080A0F]/90 border border-slate-200/80 dark:border-white/[0.08] overflow-hidden ft-grid">
+    <!-- Stats Strip (Extended / List) -->
+    <div id="ft-stats-extended" class="hidden flex-wrap items-center gap-2 text-[11px]"></div>
+
+    <!-- Interactive Canvas (shared by Immediate & Extended) -->
+    <div id="ft-viewport" data-person-id="{{ selected.id }}" class="relative w-full min-h-[520px] rounded-2xl bg-slate-50/95 dark:bg-[#080A0F]/90 border border-slate-200/80 dark:border-white/[0.08] overflow-hidden ft-grid">
       <!-- Legend -->
-      <div class="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/80 dark:bg-[#12151C]/80 backdrop-blur-md border border-slate-200/80 dark:border-white/[0.08] text-[10px] font-semibold text-slate-600 dark:text-slate-300 pointer-events-none">
+      <div id="ft-legend-immediate" class="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/80 dark:bg-[#12151C]/80 backdrop-blur-md border border-slate-200/80 dark:border-white/[0.08] text-[10px] font-semibold text-slate-600 dark:text-slate-300 pointer-events-none">
         <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-500"></span>Parents</span>
         <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-violet-500"></span>Spouse</span>
         <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-cyan-500"></span>Sibling</span>
         <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>Child</span>
       </div>
+      <div id="ft-legend-extended" class="hidden absolute top-3 left-3 z-20 flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/85 dark:bg-[#12151C]/85 backdrop-blur-md border border-slate-200/80 dark:border-white/[0.08] text-[10px] font-semibold text-slate-600 dark:text-slate-300 pointer-events-none">
+        <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-500"></span>Grandparents</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-500"></span>Parents</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-indigo-500"></span>Aunt/Uncle/Niece</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-teal-500"></span>Cousins</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>Step</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-fuchsia-500"></span>In-Law</span>
+      </div>
 
       {% if can_edit %}
-      <!-- 4 Drag-and-Drop Overlay Zones (visible only while dragging a card) -->
       <div data-drop-type="parent" class="ft-drop-zone absolute top-3 left-1/2 -translate-x-1/2 z-30 w-64 max-w-[70%] h-16 rounded-2xl border-2 border-dashed border-sky-400 bg-sky-500/15 backdrop-blur-md flex items-center justify-center gap-2 text-xs font-bold text-sky-700 dark:text-sky-200 shadow-lg">
         <i data-lucide="arrow-up-circle" class="w-4 h-4"></i>
         <span>Drop to add as Parent</span>
@@ -147,11 +168,11 @@
       {% endif %}
 
       <!-- Pan/Zoom Stage -->
-      <div id="ft-stage" class="relative w-full min-h-[500px] flex items-center justify-center p-10 origin-center">
+      <div id="ft-stage" class="relative w-full min-h-[520px] flex items-center justify-center p-12 origin-center">
         <svg id="ft-svg" class="absolute inset-0 w-full h-full pointer-events-none overflow-visible z-0"></svg>
 
+        <!-- IMMEDIATE 3-ROW TREE -->
         <div id="ft-tree" class="relative z-10 flex flex-col items-center gap-14">
-          <!-- GENERATION 1: PARENTS -->
           <div class="flex flex-col items-center gap-2.5">
             <div class="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 dark:text-slate-500">Parents</div>
             <div class="flex flex-wrap justify-center gap-5">
@@ -166,10 +187,7 @@
                     <div class="text-[10px] font-mono text-slate-500 truncate">{{ item.person.house_name or item.person.island or item.person.code }}</div>
                   </div>
                 </a>
-                {% if item.note %}
-                <div class="mt-2 pt-1.5 border-t border-slate-100 dark:border-white/[0.06] text-[10px] text-slate-500 truncate" title="{{ item.note }}">{{ item.note }}</div>
-                {% endif %}
-                <a href="{{ url_for('person_family', person_id=item.person.id) }}" title="Explore {{ item.person.name }}'s tree" class="opacity-0 group-hover:opacity-100 absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-sky-600 text-white text-[9px] font-bold shadow transition-opacity whitespace-nowrap">View Tree →</a>
+                <a href="{{ url_for('person_family', person_id=item.person.id) }}" class="opacity-0 group-hover:opacity-100 absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-sky-600 text-white text-[9px] font-bold shadow transition-opacity whitespace-nowrap">View Tree →</a>
                 {% if can_edit %}
                 <form method="post" action="{{ url_for('remove_relative', person_id=selected.id, rel_id=item.rel_id) }}" class="absolute -top-2 -right-2">
                   <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/[0.15] text-[10px] text-slate-700 dark:text-slate-300 hover:bg-rose-600 hover:text-white hover:border-rose-500 leading-none transition-colors shadow">×</button>
@@ -182,7 +200,6 @@
             </div>
           </div>
 
-          <!-- GENERATION 2: SPOUSES + SELECTED + SIBLINGS -->
           <div class="flex flex-wrap items-center justify-center gap-6">
             {% for item in family.spouses %}
             {% set s_init = ((item.person.name.split()[0][:1] if item.person.name else 'S') ~ (item.person.name.split()[1][:1] if item.person.name and item.person.name.split()|length > 1 else '')) | upper %}
@@ -195,10 +212,7 @@
                   <div class="text-[10px] font-mono text-slate-500 truncate">{{ item.person.house_name or item.person.island or item.person.code }}</div>
                 </div>
               </a>
-              {% if item.note %}
-              <div class="mt-2 pt-1.5 border-t border-slate-100 dark:border-white/[0.06] text-[10px] text-slate-500 truncate" title="{{ item.note }}">{{ item.note }}</div>
-              {% endif %}
-              <a href="{{ url_for('person_family', person_id=item.person.id) }}" title="Explore {{ item.person.name }}'s tree" class="opacity-0 group-hover:opacity-100 absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-violet-600 text-white text-[9px] font-bold shadow transition-opacity whitespace-nowrap">View Tree →</a>
+              <a href="{{ url_for('person_family', person_id=item.person.id) }}" class="opacity-0 group-hover:opacity-100 absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-violet-600 text-white text-[9px] font-bold shadow transition-opacity whitespace-nowrap">View Tree →</a>
               {% if can_edit %}
               <form method="post" action="{{ url_for('remove_relative', person_id=selected.id, rel_id=item.rel_id) }}" class="absolute -top-2 -right-2">
                 <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/[0.15] text-[10px] text-slate-700 dark:text-slate-300 hover:bg-rose-600 hover:text-white hover:border-rose-500 leading-none transition-colors shadow">×</button>
@@ -236,10 +250,7 @@
                   <div class="text-[10px] font-mono text-slate-500 truncate">{{ item.person.house_name or item.person.island or item.person.code }}</div>
                 </div>
               </a>
-              {% if item.note %}
-              <div class="mt-2 pt-1.5 border-t border-slate-100 dark:border-white/[0.06] text-[10px] text-slate-500 truncate" title="{{ item.note }}">{{ item.note }}</div>
-              {% endif %}
-              <a href="{{ url_for('person_family', person_id=item.person.id) }}" title="Explore {{ item.person.name }}'s tree" class="opacity-0 group-hover:opacity-100 absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-cyan-600 text-white text-[9px] font-bold shadow transition-opacity whitespace-nowrap">View Tree →</a>
+              <a href="{{ url_for('person_family', person_id=item.person.id) }}" class="opacity-0 group-hover:opacity-100 absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-cyan-600 text-white text-[9px] font-bold shadow transition-opacity whitespace-nowrap">View Tree →</a>
               {% if can_edit %}
               <form method="post" action="{{ url_for('remove_relative', person_id=selected.id, rel_id=item.rel_id) }}" class="absolute -top-2 -right-2">
                 <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/[0.15] text-[10px] text-slate-700 dark:text-slate-300 hover:bg-rose-600 hover:text-white hover:border-rose-500 leading-none transition-colors shadow">×</button>
@@ -249,7 +260,6 @@
             {% endfor %}
           </div>
 
-          <!-- GENERATION 3: CHILDREN -->
           <div class="flex flex-col items-center gap-2.5">
             <div class="flex flex-wrap justify-center gap-5">
               {% for item in family.children %}
@@ -263,10 +273,7 @@
                     <div class="text-[10px] font-mono text-slate-500 truncate">{{ item.person.house_name or item.person.island or item.person.code }}</div>
                   </div>
                 </a>
-                {% if item.note %}
-                <div class="mt-2 pt-1.5 border-t border-slate-100 dark:border-white/[0.06] text-[10px] text-slate-500 truncate" title="{{ item.note }}">{{ item.note }}</div>
-                {% endif %}
-                <a href="{{ url_for('person_family', person_id=item.person.id) }}" title="Explore {{ item.person.name }}'s tree" class="opacity-0 group-hover:opacity-100 absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] font-bold shadow transition-opacity whitespace-nowrap">View Tree →</a>
+                <a href="{{ url_for('person_family', person_id=item.person.id) }}" class="opacity-0 group-hover:opacity-100 absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] font-bold shadow transition-opacity whitespace-nowrap">View Tree →</a>
                 {% if can_edit %}
                 <form method="post" action="{{ url_for('remove_relative', person_id=selected.id, rel_id=item.rel_id) }}" class="absolute -top-2 -right-2">
                   <button type="submit" title="Remove link" class="w-5 h-5 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/[0.15] text-[10px] text-slate-700 dark:text-slate-300 hover:bg-rose-600 hover:text-white hover:border-rose-500 leading-none transition-colors shadow">×</button>
@@ -280,8 +287,14 @@
             <div class="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 dark:text-slate-500">Children</div>
           </div>
         </div>
+
+        <!-- EXTENDED MULTI-GENERATION CLAN TREE -->
+        <div id="ft-extended-tree" class="hidden relative z-10 flex flex-col items-center gap-14 pt-8 pb-6"></div>
       </div>
     </div>
+
+    <!-- LIST / DIRECTORY VIEW -->
+    <div id="ft-list-view" class="hidden space-y-4"></div>
   </div>
 
   <!-- RIGHT SIDE DOCK: SAME ADDRESS & INSTANT SEARCH -->
@@ -300,20 +313,17 @@
       <span id="dock-count-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/25">{{ family.household | length }}</span>
     </div>
 
-    <!-- Search Input -->
     <div class="relative">
       <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
       <input id="dock-search-input" type="text" autocomplete="off" placeholder="Search other houses or people..." class="w-full pl-8 pr-8 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
       <button type="button" id="dock-search-clear" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-900 dark:hover:text-white text-sm leading-none">×</button>
     </div>
 
-    <!-- Auto-Propagate Toggle -->
     <label class="flex items-start gap-2 p-2.5 rounded-xl bg-sky-500/[0.06] border border-sky-500/20 text-[11px] text-slate-700 dark:text-slate-200 cursor-pointer">
       <input id="ft-auto-propagate" type="checkbox" checked class="mt-0.5" />
       <span class="leading-snug"><strong>Auto-link family</strong><br /><span class="text-[10px] text-slate-500 dark:text-slate-400">Sync siblings with parents &amp; children with spouse.</span></span>
     </label>
 
-    <!-- Same Address Cards List -->
     <div id="dock-household-list" class="space-y-2 max-h-[540px] overflow-y-auto pr-0.5">
       {% for item in family.household %}
       {% set h = item.person %}
@@ -337,7 +347,6 @@
           </div>
           <i data-lucide="grip-vertical" class="w-3.5 h-3.5 text-slate-400 shrink-0 mt-1"></i>
         </div>
-        <!-- 1-Tap Quick Link Pills -->
         <div class="grid grid-cols-4 gap-1">
           <button type="button" data-tap-id="{{ h.id }}" data-tap-name="{{ h.name }}" data-tap-type="parent" title="Link as Parent" class="py-1 rounded-lg text-[10px] font-bold bg-sky-500/10 hover:bg-sky-600 text-sky-700 dark:text-sky-300 hover:text-white border border-sky-500/20 transition-colors">P</button>
           <button type="button" data-tap-id="{{ h.id }}" data-tap-name="{{ h.name }}" data-tap-type="spouse" title="Link as Spouse" class="py-1 rounded-lg text-[10px] font-bold bg-violet-500/10 hover:bg-violet-600 text-violet-700 dark:text-violet-300 hover:text-white border border-violet-500/20 transition-colors">Sp</button>
@@ -352,7 +361,6 @@
       {% endfor %}
     </div>
 
-    <!-- Search Results Container (shown while typing in dock search) -->
     <div id="dock-search-list" class="hidden space-y-2 max-h-[540px] overflow-y-auto pr-0.5"></div>
   </aside>
   {% endif %}
@@ -402,15 +410,17 @@
 
 <script>
   (function() {
-    // ---------------------------------------------------------------
-    // Helpers
-    // ---------------------------------------------------------------
     function escapeHtml(str) {
       return String(str || '')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
+    }
+
+    function initialsOf(name) {
+      const parts = String(name || 'P').trim().split(/\s+/);
+      return ((parts[0]?.[0] || 'P') + (parts[1]?.[0] || '')).toUpperCase();
     }
 
     const toastEl = document.getElementById('ft-toast');
@@ -428,18 +438,30 @@
     }
 
     // ---------------------------------------------------------------
-    // 1. Dynamic SVG Bus Connectors + Pan & Zoom Canvas
+    // Canvas, Pan/Zoom & Mode State
     // ---------------------------------------------------------------
     const viewport = document.getElementById('ft-viewport');
     const stage = document.getElementById('ft-stage');
     const svg = document.getElementById('ft-svg');
-    const centerNode = document.getElementById('ft-center-node');
+    const immediateTree = document.getElementById('ft-tree');
+    const extendedTree = document.getElementById('ft-extended-tree');
+    const listView = document.getElementById('ft-list-view');
+    const statsImm = document.getElementById('ft-stats-immediate');
+    const statsExt = document.getElementById('ft-stats-extended');
+    const legendImm = document.getElementById('ft-legend-immediate');
+    const legendExt = document.getElementById('ft-legend-extended');
+    const zoomControls = document.getElementById('ft-zoom-controls');
     const zoomLabel = document.getElementById('ft-zoom-label');
     const btnIn = document.getElementById('ft-zoom-in');
     const btnOut = document.getElementById('ft-zoom-out');
-    const btnReset = document.getElementById('ft-zoom-reset');
+    const btnFit = document.getElementById('ft-zoom-fit');
+    const hopsSelect = document.getElementById('ft-hops-select');
+    const centerNode = document.getElementById('ft-center-node');
     const personId = viewport ? viewport.dataset.personId : '';
 
+    let mode = 'immediate';
+    let extData = null;
+    let extHopsLoaded = null;
     let scale = 1;
     let tx = 0;
     let ty = 0;
@@ -450,19 +472,19 @@
     }
 
     function relRect(el) {
-      const stageRect = stage.getBoundingClientRect();
+      const sr = stage.getBoundingClientRect();
       const r = el.getBoundingClientRect();
       return {
-        left: (r.left - stageRect.left) / scale,
-        right: (r.right - stageRect.left) / scale,
-        top: (r.top - stageRect.top) / scale,
-        bottom: (r.bottom - stageRect.top) / scale,
-        cx: (r.left - stageRect.left + r.width / 2) / scale,
-        cy: (r.top - stageRect.top + r.height / 2) / scale,
+        left: (r.left - sr.left) / scale,
+        right: (r.right - sr.left) / scale,
+        top: (r.top - sr.top) / scale,
+        bottom: (r.bottom - sr.top) / scale,
+        cx: (r.left - sr.left + r.width / 2) / scale,
+        cy: (r.top - sr.top + r.height / 2) / scale,
       };
     }
 
-    function makePath(d, stroke, width = 2, dash = '') {
+    function makePath(d, stroke, width = 2, dash = '', cls = '') {
       const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       p.setAttribute('d', d);
       p.setAttribute('fill', 'none');
@@ -471,6 +493,7 @@
       p.setAttribute('stroke-linecap', 'round');
       p.setAttribute('stroke-linejoin', 'round');
       if (dash) p.setAttribute('stroke-dasharray', dash);
+      if (cls) p.setAttribute('class', cls);
       return p;
     }
 
@@ -483,27 +506,25 @@
       return c;
     }
 
-    function drawConnections() {
+    // Immediate tree SVG bus renderer
+    function drawImmediateConnections() {
       if (!svg || !centerNode) return;
       svg.innerHTML = '';
       const c = relRect(centerNode);
-
-      const parents = Array.from(stage.querySelectorAll('[data-node-role="parent"]')).map(relRect);
-      const spouses = Array.from(stage.querySelectorAll('[data-node-role="spouse"]')).map(relRect);
-      const siblings = Array.from(stage.querySelectorAll('[data-node-role="sibling"]')).map(relRect);
-      const children = Array.from(stage.querySelectorAll('[data-node-role="child"]')).map(relRect);
+      const parents = Array.from(immediateTree.querySelectorAll('[data-node-role="parent"]')).map(relRect);
+      const spouses = Array.from(immediateTree.querySelectorAll('[data-node-role="spouse"]')).map(relRect);
+      const siblings = Array.from(immediateTree.querySelectorAll('[data-node-role="sibling"]')).map(relRect);
+      const children = Array.from(immediateTree.querySelectorAll('[data-node-role="child"]')).map(relRect);
 
       const strokeParent = 'rgba(56, 189, 248, 0.8)';
       const strokeSibling = 'rgba(6, 182, 212, 0.72)';
       const strokeSpouse = 'rgba(139, 92, 246, 0.85)';
       const strokeChild = 'rgba(16, 185, 129, 0.78)';
 
-      // 1. PARENTS -> SIBLING BUS -> SELECTED + SIBLINGS
       if (parents.length) {
         const sibGroup = [c, ...siblings].sort((a, b) => a.cx - b.cx);
         const minParentBottom = Math.max(...parents.map(p => p.bottom));
         const minSibTop = Math.min(...sibGroup.map(n => n.top));
-
         let unionX = parents[0].cx;
         let unionY = minParentBottom + 18;
         if (parents.length > 1) {
@@ -520,19 +541,17 @@
         } else {
           svg.appendChild(makeDot(parents[0].cx, parents[0].bottom, '#38bdf8', 3.2));
         }
-
         const busY = Math.max(unionY + 14, (unionY + minSibTop) / 2);
         const busLeft = Math.min(unionX, sibGroup[0].cx);
         const busRight = Math.max(unionX, sibGroup[sibGroup.length - 1].cx);
-
         svg.appendChild(makePath(`M ${unionX} ${parents.length > 1 ? unionY : parents[0].bottom} L ${unionX} ${busY}`, strokeParent, 2.2));
         if (busRight > busLeft) {
           svg.appendChild(makePath(`M ${busLeft} ${busY} L ${busRight} ${busY}`, strokeParent, 2.2));
         }
         sibGroup.forEach(n => {
-          const isCenter = (n === c);
-          svg.appendChild(makePath(`M ${n.cx} ${busY} L ${n.cx} ${n.top}`, isCenter ? strokeParent : strokeSibling, 2.2));
-          svg.appendChild(makeDot(n.cx, n.top, isCenter ? '#0ea5e9' : '#22d3ee', isCenter ? 4 : 3.2));
+          const isC = (n === c);
+          svg.appendChild(makePath(`M ${n.cx} ${busY} L ${n.cx} ${n.top}`, isC ? strokeParent : strokeSibling, 2.2));
+          svg.appendChild(makeDot(n.cx, n.top, isC ? '#0ea5e9' : '#22d3ee', isC ? 4 : 3.2));
         });
       } else if (siblings.length) {
         const sibGroup = [c, ...siblings].sort((a, b) => a.cx - b.cx);
@@ -544,43 +563,308 @@
         });
       }
 
-      // 2. SPOUSES -> CENTER
       spouses.forEach(s => {
         const startX = s.right < c.left ? s.right : s.left;
         const endX = s.right < c.left ? c.left : c.right;
         const midX = (startX + endX) / 2;
-        const d = `M ${startX} ${s.cy} C ${midX} ${s.cy}, ${midX} ${c.cy}, ${endX} ${c.cy}`;
-        svg.appendChild(makePath(d, strokeSpouse, 2.2, '6 4'));
+        svg.appendChild(makePath(`M ${startX} ${s.cy} C ${midX} ${s.cy}, ${midX} ${c.cy}, ${endX} ${c.cy}`, strokeSpouse, 2.2, '6 4'));
         svg.appendChild(makeDot(midX, (s.cy + c.cy) / 2, '#a78bfa', 4));
       });
 
-      // 3. CENTER (+ SPOUSE) -> CHILD BUS -> CHILDREN
       if (children.length) {
-        const sortedChildren = [...children].sort((a, b) => a.cx - b.cx);
+        const sortedCh = [...children].sort((a, b) => a.cx - b.cx);
         const originX = spouses.length ? (c.cx + spouses[0].cx) / 2 : c.cx;
         const originY = c.bottom;
-        const minChildTop = Math.min(...sortedChildren.map(ch => ch.top));
-        const childBusY = (originY + minChildTop) / 2;
-        const busLeft = Math.min(originX, sortedChildren[0].cx);
-        const busRight = Math.max(originX, sortedChildren[sortedChildren.length - 1].cx);
-
-        svg.appendChild(makePath(`M ${originX} ${originY} L ${originX} ${childBusY}`, strokeChild, 2.2));
+        const minChTop = Math.min(...sortedCh.map(ch => ch.top));
+        const busY = (originY + minChTop) / 2;
+        const busLeft = Math.min(originX, sortedCh[0].cx);
+        const busRight = Math.max(originX, sortedCh[sortedCh.length - 1].cx);
+        svg.appendChild(makePath(`M ${originX} ${originY} L ${originX} ${busY}`, strokeChild, 2.2));
         if (busRight > busLeft) {
-          svg.appendChild(makePath(`M ${busLeft} ${childBusY} L ${busRight} ${childBusY}`, strokeChild, 2.2));
+          svg.appendChild(makePath(`M ${busLeft} ${busY} L ${busRight} ${busY}`, strokeChild, 2.2));
         }
-        sortedChildren.forEach(ch => {
-          svg.appendChild(makePath(`M ${ch.cx} ${childBusY} L ${ch.cx} ${ch.top}`, strokeChild, 2.2));
+        sortedCh.forEach(ch => {
+          svg.appendChild(makePath(`M ${ch.cx} ${busY} L ${ch.cx} ${ch.top}`, strokeChild, 2.2));
           svg.appendChild(makeDot(ch.cx, ch.top, '#34d399', 3.2));
         });
         svg.appendChild(makeDot(originX, originY, '#10b981', 4));
       }
     }
 
+    // Category color palette for Extended & List views
+    const CAT_STYLE = {
+      center:      { border: 'border-2 border-sky-500 ft-center-glow', badge: 'text-sky-600 dark:text-sky-300', avatar: 'bg-gradient-to-br from-sky-500 to-cyan-600 text-white' },
+      grandparent: { border: 'border-amber-500/45 hover:border-amber-400', badge: 'text-amber-600 dark:text-amber-400', avatar: 'bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300' },
+      father:      { border: 'border-sky-500/40 hover:border-sky-400', badge: 'text-sky-600 dark:text-sky-400', avatar: 'bg-sky-500/15 border border-sky-500/30 text-sky-700 dark:text-sky-300' },
+      mother:      { border: 'border-sky-500/40 hover:border-sky-400', badge: 'text-sky-600 dark:text-sky-400', avatar: 'bg-sky-500/15 border border-sky-500/30 text-sky-700 dark:text-sky-300' },
+      parent:      { border: 'border-sky-500/40 hover:border-sky-400', badge: 'text-sky-600 dark:text-sky-400', avatar: 'bg-sky-500/15 border border-sky-500/30 text-sky-700 dark:text-sky-300' },
+      spouse:      { border: 'border-violet-500/45 hover:border-violet-400', badge: 'text-violet-600 dark:text-violet-400', avatar: 'bg-violet-500/15 border border-violet-500/35 text-violet-700 dark:text-violet-300' },
+      sibling:     { border: 'border-cyan-500/40 hover:border-cyan-400', badge: 'text-cyan-600 dark:text-cyan-400', avatar: 'bg-cyan-500/15 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300' },
+      half:        { border: 'border-cyan-500/45 border-dashed hover:border-cyan-400', badge: 'text-cyan-600 dark:text-cyan-300', avatar: 'bg-cyan-500/15 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300' },
+      step:        { border: 'border-rose-500/45 border-dashed hover:border-rose-400', badge: 'text-rose-600 dark:text-rose-400', avatar: 'bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300' },
+      extended:    { border: 'border-indigo-500/40 hover:border-indigo-400', badge: 'text-indigo-600 dark:text-indigo-400', avatar: 'bg-indigo-500/15 border border-indigo-500/30 text-indigo-700 dark:text-indigo-300' },
+      cousin:      { border: 'border-teal-500/40 hover:border-teal-400', badge: 'text-teal-600 dark:text-teal-400', avatar: 'bg-teal-500/15 border border-teal-500/30 text-teal-700 dark:text-teal-300' },
+      inlaw:       { border: 'border-fuchsia-500/40 border-dashed hover:border-fuchsia-400', badge: 'text-fuchsia-600 dark:text-fuchsia-400', avatar: 'bg-fuchsia-500/15 border border-fuchsia-500/30 text-fuchsia-700 dark:text-fuchsia-300' },
+      child:       { border: 'border-emerald-500/40 hover:border-emerald-400', badge: 'text-emerald-600 dark:text-emerald-400', avatar: 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300' },
+      grandchild:  { border: 'border-emerald-500/45 border-dashed hover:border-emerald-400', badge: 'text-emerald-600 dark:text-emerald-300', avatar: 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300' },
+    };
+
+    function genHeading(g) {
+      if (g <= -3) return 'Great-Grandparents';
+      if (g === -2) return 'Grandparents';
+      if (g === -1) return 'Parents · Aunts & Uncles · In-Laws';
+      if (g === 0) return 'Your Generation · Siblings · Cousins';
+      if (g === 1) return 'Children · Nieces & Nephews';
+      if (g === 2) return 'Grandchildren';
+      return 'Great-Grandchildren';
+    }
+
+    function drawExtendedConnections() {
+      if (!extData || !svg) return;
+      svg.innerHTML = '';
+      const nodeEls = {};
+      extendedTree.querySelectorAll('[data-ext-id]').forEach(el => {
+        nodeEls[el.dataset.extId] = relRect(el);
+      });
+      const nodeMeta = {};
+      extData.nodes.forEach(n => { nodeMeta[String(n.id)] = n; });
+
+      extData.edges.forEach(e => {
+        const a = nodeEls[String(e.source)];
+        const b = nodeEls[String(e.target)];
+        if (!a || !b) return;
+        const ma = nodeMeta[String(e.source)];
+        const mb = nodeMeta[String(e.target)];
+        if (!ma || !mb) return;
+
+        let pathEl;
+        if (e.type === 'spouse') {
+          const sx = a.cx < b.cx ? a.right : a.left;
+          const ex = a.cx < b.cx ? b.left : b.right;
+          const mx = (sx + ex) / 2;
+          pathEl = makePath(`M ${sx} ${a.cy} C ${mx} ${a.cy}, ${mx} ${b.cy}, ${ex} ${b.cy}`, 'rgba(139, 92, 246, 0.72)', 2, '5 4', 'ext-edge');
+        } else if (e.type === 'sibling' || ma.gen === mb.gen) {
+          const topY = Math.min(a.top, b.top) - 16;
+          pathEl = makePath(`M ${a.cx} ${a.top} L ${a.cx} ${topY} L ${b.cx} ${topY} L ${b.cx} ${b.top}`, 'rgba(6, 182, 212, 0.5)', 1.8, '', 'ext-edge');
+        } else {
+          const upper = a.cy < b.cy ? a : b;
+          const lower = a.cy < b.cy ? b : a;
+          const midY = (upper.bottom + lower.top) / 2;
+          const color = e.is_direct ? 'rgba(56, 189, 248, 0.8)' : 'rgba(148, 163, 184, 0.55)';
+          pathEl = makePath(`M ${upper.cx} ${upper.bottom} C ${upper.cx} ${midY}, ${lower.cx} ${midY}, ${lower.cx} ${lower.top}`, color, e.is_direct ? 2.2 : 1.7, '', 'ext-edge');
+        }
+        pathEl.dataset.src = String(e.source);
+        pathEl.dataset.tgt = String(e.target);
+        svg.appendChild(pathEl);
+      });
+    }
+
+    function renderExtendedStats(data) {
+      const counts = {};
+      data.nodes.forEach(n => {
+        if (n.is_center) return;
+        counts[n.role] = (counts[n.role] || 0) + 1;
+      });
+      const pills = [`<span class="px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/30 font-bold text-sky-700 dark:text-sky-200">${data.nodes.length} People</span>`];
+      Object.entries(counts).slice(0, 8).forEach(([role, cnt]) => {
+        pills.push(`<span class="px-2 py-1 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08] font-medium text-slate-600 dark:text-slate-300">${escapeHtml(role)}: <strong class="font-mono">${cnt}</strong></span>`);
+      });
+      if (data.truncated) {
+        pills.push(`<span class="px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 font-semibold">Showing first 160</span>`);
+      }
+      statsExt.innerHTML = pills.join('');
+    }
+
+    function renderExtendedTree(data) {
+      const byGen = new Map();
+      data.nodes.forEach(n => {
+        if (!byGen.has(n.gen)) byGen.set(n.gen, []);
+        byGen.get(n.gen).push(n);
+      });
+      const gens = Array.from(byGen.keys()).sort((a, b) => a - b);
+
+      extendedTree.innerHTML = gens.map(g => {
+        const row = byGen.get(g);
+        const cards = row.map(n => {
+          const st = CAT_STYLE[n.category] || CAT_STYLE.extended;
+          return `<div data-ext-id="${escapeHtml(n.id)}" class="ext-node group relative w-[180px] rounded-2xl bg-white dark:bg-[#12151C] border ${st.border} shadow-lg shadow-slate-950/5 dark:shadow-black/40 p-2.5">
+            <a href="${escapeHtml(n.profile_url)}" class="flex items-center gap-2.5 min-w-0">
+              <div class="w-8 h-8 rounded-lg ${st.avatar} text-[11px] font-extrabold flex items-center justify-center shrink-0">${escapeHtml(initialsOf(n.name))}</div>
+              <div class="min-w-0 text-left">
+                <div class="text-[9px] font-bold uppercase tracking-wider ${st.badge} truncate">${escapeHtml(n.role)}</div>
+                <div class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeHtml(n.name)}</div>
+                <div class="text-[10px] font-mono text-slate-500 truncate">${escapeHtml(n.via || n.house_name || n.island || n.code)}</div>
+              </div>
+            </a>
+            ${n.is_center ? '' : `<a href="${escapeHtml(n.family_url)}" class="opacity-0 group-hover:opacity-100 absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-slate-800 dark:bg-sky-600 text-white text-[9px] font-bold shadow transition-opacity whitespace-nowrap">Center Tree →</a>`}
+          </div>`;
+        }).join('');
+        return `<div class="flex flex-col items-center gap-2.5 w-full">
+          <div class="px-2.5 py-0.5 rounded-full bg-slate-200/70 dark:bg-white/[0.06] text-[9px] font-bold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">${escapeHtml(genHeading(g))}</div>
+          <div class="flex flex-wrap justify-center gap-4 max-w-[1400px]">${cards}</div>
+        </div>`;
+      }).join('');
+
+      // Hover highlight to trace connected relatives
+      const allNodes = extendedTree.querySelectorAll('.ext-node');
+      allNodes.forEach(nodeEl => {
+        nodeEl.addEventListener('mouseenter', () => {
+          const id = nodeEl.dataset.extId;
+          const neighbors = new Set([id]);
+          svg.querySelectorAll('.ext-edge').forEach(edge => {
+            if (edge.dataset.src === id || edge.dataset.tgt === id) {
+              neighbors.add(edge.dataset.src);
+              neighbors.add(edge.dataset.tgt);
+              edge.setAttribute('stroke-width', '3');
+              edge.style.opacity = '1';
+            } else {
+              edge.style.opacity = '0.12';
+            }
+          });
+          allNodes.forEach(other => {
+            other.classList.toggle('ext-dimmed', !neighbors.has(other.dataset.extId));
+          });
+        });
+        nodeEl.addEventListener('mouseleave', () => {
+          allNodes.forEach(other => other.classList.remove('ext-dimmed'));
+          svg.querySelectorAll('.ext-edge').forEach(edge => {
+            edge.style.opacity = '';
+          });
+        });
+      });
+
+      requestAnimationFrame(() => {
+        drawExtendedConnections();
+        autoFitCanvas();
+      });
+    }
+
+    function renderListView(data) {
+      const byRole = new Map();
+      data.nodes.forEach(n => {
+        if (n.is_center) return;
+        const key = n.role;
+        if (!byRole.has(key)) byRole.set(key, []);
+        byRole.get(key).push(n);
+      });
+      if (!byRole.size) {
+        listView.innerHTML = '<div class="p-8 rounded-2xl border border-dashed border-slate-300 dark:border-white/[0.12] text-xs text-slate-500 text-center">No relatives linked yet. Drag people from the Quick Link Dock to start building this tree.</div>';
+        return;
+      }
+      listView.innerHTML = Array.from(byRole.entries()).map(([role, items]) => {
+        const cards = items.map(n => {
+          const st = CAT_STYLE[n.category] || CAT_STYLE.extended;
+          return `<div class="p-3 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/65 border ${st.border} flex items-center justify-between gap-2">
+            <a href="${escapeHtml(n.profile_url)}" class="flex items-center gap-2.5 min-w-0">
+              <div class="w-8 h-8 rounded-lg ${st.avatar} text-[11px] font-bold flex items-center justify-center shrink-0">${escapeHtml(initialsOf(n.name))}</div>
+              <div class="min-w-0">
+                <div class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeHtml(n.name)}</div>
+                <div class="text-[10px] font-mono text-slate-500 truncate">${escapeHtml(n.via || n.house_name || n.island || n.code)}</div>
+              </div>
+            </a>
+            <a href="${escapeHtml(n.family_url)}" class="px-2 py-1 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200 dark:border-white/[0.1] text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:border-sky-500/50 shrink-0">Tree →</a>
+          </div>`;
+        }).join('');
+        return `<div class="space-y-2">
+          <div class="flex items-center gap-2">
+            <h3 class="text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">${escapeHtml(role)}</h3>
+            <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-200/80 dark:bg-white/[0.08] text-slate-600 dark:text-slate-300">${items.length}</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">${cards}</div>
+        </div>`;
+      }).join('');
+    }
+
+    async function ensureExtendedLoaded() {
+      const hops = Number(hopsSelect.value || 4);
+      if (extData && extHopsLoaded === hops) return extData;
+      showToast('Loading extended family...', 'success');
+      const res = await fetch(`/api/people/${encodeURIComponent(personId)}/family/extended?hops=${hops}`);
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        showToast(data.error || 'Could not load extended family.', 'error');
+        return null;
+      }
+      extData = data;
+      extHopsLoaded = hops;
+      renderExtendedStats(data);
+      return data;
+    }
+
+    function autoFitCanvas() {
+      const target = mode === 'extended' ? extendedTree : immediateTree;
+      if (!target || !viewport) return;
+      const vr = viewport.getBoundingClientRect();
+      const tw = target.scrollWidth + 90;
+      const th = target.scrollHeight + 90;
+      if (!tw || !th || !vr.width || !vr.height) return;
+      const fitScale = Math.min(1.05, Math.max(0.32, Math.min(vr.width / tw, vr.height / th)));
+      scale = Number(fitScale.toFixed(2));
+      tx = 0;
+      ty = 0;
+      applyTransform();
+      requestAnimationFrame(drawActiveConnections);
+    }
+
+    function drawActiveConnections() {
+      if (mode === 'extended') drawExtendedConnections();
+      else if (mode === 'immediate') drawImmediateConnections();
+    }
+
+    async function switchMode(nextMode) {
+      mode = nextMode;
+      document.querySelectorAll('.ft-mode-btn').forEach(btn => {
+        const active = btn.dataset.mode === nextMode;
+        btn.className = 'ft-mode-btn px-2.5 py-1.5 rounded-lg transition-colors ' + (
+          active ? 'bg-sky-600 text-white' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+        );
+      });
+
+      const isCanvas = nextMode !== 'list';
+      viewport.classList.toggle('hidden', !isCanvas);
+      zoomControls.classList.toggle('hidden', !isCanvas);
+      listView.classList.toggle('hidden', nextMode !== 'list');
+      hopsSelect.classList.toggle('hidden', nextMode === 'immediate');
+      statsImm.classList.toggle('hidden', nextMode !== 'immediate');
+      statsExt.classList.toggle('hidden', nextMode === 'immediate');
+      statsExt.classList.toggle('flex', nextMode !== 'immediate');
+      legendImm.classList.toggle('hidden', nextMode !== 'immediate');
+      legendExt.classList.toggle('hidden', nextMode !== 'extended');
+
+      immediateTree.classList.toggle('hidden', nextMode !== 'immediate');
+      extendedTree.classList.toggle('hidden', nextMode !== 'extended');
+
+      if (nextMode === 'immediate') {
+        scale = 1; tx = 0; ty = 0;
+        applyTransform();
+        requestAnimationFrame(drawImmediateConnections);
+        return;
+      }
+
+      const data = await ensureExtendedLoaded();
+      if (!data) return;
+      if (nextMode === 'extended') {
+        renderExtendedTree(data);
+      } else {
+        renderListView(data);
+      }
+    }
+
+    document.querySelectorAll('.ft-mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchMode(btn.dataset.mode));
+    });
+    hopsSelect.addEventListener('change', async () => {
+      extData = null;
+      const data = await ensureExtendedLoaded();
+      if (!data) return;
+      if (mode === 'extended') renderExtendedTree(data);
+      else if (mode === 'list') renderListView(data);
+    });
+
     // Pan interactions
     let draggingCanvas = false;
     let startX = 0;
     let startY = 0;
-
     viewport.addEventListener('pointerdown', (e) => {
       if (e.target.closest('a, button, form, .ft-drop-zone')) return;
       draggingCanvas = true;
@@ -605,30 +889,26 @@
     viewport.addEventListener('pointercancel', stopDrag);
 
     function setZoom(next) {
-      scale = Math.min(1.8, Math.max(0.55, Number(next.toFixed(2))));
+      scale = Math.min(1.8, Math.max(0.3, Number(next.toFixed(2))));
       applyTransform();
-      requestAnimationFrame(drawConnections);
+      requestAnimationFrame(drawActiveConnections);
     }
     btnIn.addEventListener('click', () => setZoom(scale + 0.12));
     btnOut.addEventListener('click', () => setZoom(scale - 0.12));
-    btnReset.addEventListener('click', () => {
-      scale = 1; tx = 0; ty = 0;
-      applyTransform();
-      requestAnimationFrame(drawConnections);
-    });
+    btnFit.addEventListener('click', autoFitCanvas);
     viewport.addEventListener('wheel', (e) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       setZoom(scale + (e.deltaY < 0 ? 0.08 : -0.08));
     }, { passive: false });
 
-    window.addEventListener('resize', () => requestAnimationFrame(drawConnections));
-    window.addEventListener('load', () => requestAnimationFrame(drawConnections));
-    setTimeout(drawConnections, 120);
-    setTimeout(drawConnections, 480);
+    window.addEventListener('resize', () => requestAnimationFrame(drawActiveConnections));
+    window.addEventListener('load', () => requestAnimationFrame(drawActiveConnections));
+    setTimeout(drawImmediateConnections, 120);
+    setTimeout(drawImmediateConnections, 480);
 
     // ---------------------------------------------------------------
-    // 2. Drag-and-Drop Side Dock + Instant AJAX Linking
+    // Drag-and-Drop Side Dock + Instant AJAX Linking
     // ---------------------------------------------------------------
     const autoPropEl = document.getElementById('ft-auto-propagate');
     const dropZones = Array.from(document.querySelectorAll('.ft-drop-zone'));
@@ -665,11 +945,9 @@
 
     function bindDockCard(card) {
       card.addEventListener('dragstart', (e) => {
-        draggedPerson = {
-          id: card.dataset.dragId,
-          name: card.dataset.dragName || 'Person',
-        };
+        draggedPerson = { id: card.dataset.dragId, name: card.dataset.dragName || 'Person' };
         card.classList.add('opacity-50');
+        if (mode !== 'immediate') switchMode('immediate');
         viewport.classList.add('drop-active');
         try { e.dataTransfer.setData('text/plain', draggedPerson.id); } catch (err) {}
       });
@@ -685,17 +963,11 @@
         });
       });
     }
-
     document.querySelectorAll('.dock-card').forEach(bindDockCard);
 
     dropZones.forEach(zone => {
-      zone.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        zone.classList.add('is-over');
-      });
-      zone.addEventListener('dragleave', () => {
-        zone.classList.remove('is-over');
-      });
+      zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('is-over'); });
+      zone.addEventListener('dragleave', () => zone.classList.remove('is-over'));
       zone.addEventListener('drop', (e) => {
         e.preventDefault();
         zone.classList.remove('is-over');
@@ -703,24 +975,19 @@
         const id = (draggedPerson && draggedPerson.id) || (e.dataTransfer && e.dataTransfer.getData('text/plain'));
         const name = (draggedPerson && draggedPerson.name) || 'Person';
         const relType = zone.dataset.dropType;
-        if (id && relType) {
-          linkRelativeNow(id, relType, name);
-        }
+        if (id && relType) linkRelativeNow(id, relType, name);
       });
     });
 
-    // Live search inside side dock
     if (dockSearch && dockResults && dockHousehold) {
       let dockTimer = null;
-      function resetDockSearch() {
+      if (dockClear) dockClear.addEventListener('click', () => {
         dockSearch.value = '';
         dockClear.classList.add('hidden');
         dockResults.classList.add('hidden');
         dockResults.innerHTML = '';
         dockHousehold.classList.remove('hidden');
-      }
-      if (dockClear) dockClear.addEventListener('click', resetDockSearch);
-
+      });
       dockSearch.addEventListener('input', () => {
         clearTimeout(dockTimer);
         const q = dockSearch.value.trim();
@@ -742,22 +1009,20 @@
               return;
             }
             dockResults.innerHTML = list.map(p => {
-              const parts = (p.name || 'P').trim().split(/\s+/);
-              const init = ((parts[0]?.[0] || 'P') + (parts[1]?.[0] || '')).toUpperCase();
               const meta = [p.house_name || p.id_card || p.code, p.island].filter(Boolean).join(' · ');
               return `<div class="dock-card p-2.5 rounded-xl bg-slate-50/95 dark:bg-[#0B0D11]/75 border border-slate-200/80 dark:border-white/[0.08] hover:border-sky-500/50 transition-all space-y-2" draggable="true" data-drag-id="${escapeHtml(p.id)}" data-drag-name="${escapeHtml(p.name)}">
                 <div class="flex items-start gap-2.5 min-w-0">
-                  <div class="w-8 h-8 rounded-lg bg-slate-200/80 dark:bg-white/[0.07] text-slate-700 dark:text-slate-200 text-[11px] font-bold flex items-center justify-center shrink-0">${escapeHtml(init)}</div>
+                  <div class="w-8 h-8 rounded-lg bg-slate-200/80 dark:bg-white/[0.07] text-slate-700 dark:text-slate-200 text-[11px] font-bold flex items-center justify-center shrink-0">${escapeHtml(initialsOf(p.name))}</div>
                   <div class="flex-1 min-w-0">
                     <div class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeHtml(p.name)}</div>
                     <div class="text-[10px] font-mono text-slate-500 truncate">${escapeHtml(meta)}</div>
                   </div>
                 </div>
                 <div class="grid grid-cols-4 gap-1">
-                  <button type="button" data-tap-id="${escapeHtml(p.id)}" data-tap-name="${escapeHtml(p.name)}" data-tap-type="parent" title="Link as Parent" class="py-1 rounded-lg text-[10px] font-bold bg-sky-500/10 hover:bg-sky-600 text-sky-700 dark:text-sky-300 hover:text-white border border-sky-500/20 transition-colors">P</button>
-                  <button type="button" data-tap-id="${escapeHtml(p.id)}" data-tap-name="${escapeHtml(p.name)}" data-tap-type="spouse" title="Link as Spouse" class="py-1 rounded-lg text-[10px] font-bold bg-violet-500/10 hover:bg-violet-600 text-violet-700 dark:text-violet-300 hover:text-white border border-violet-500/20 transition-colors">Sp</button>
-                  <button type="button" data-tap-id="${escapeHtml(p.id)}" data-tap-name="${escapeHtml(p.name)}" data-tap-type="sibling" title="Link as Sibling" class="py-1 rounded-lg text-[10px] font-bold bg-cyan-500/10 hover:bg-cyan-600 text-cyan-700 dark:text-cyan-300 hover:text-white border border-cyan-500/20 transition-colors">Sb</button>
-                  <button type="button" data-tap-id="${escapeHtml(p.id)}" data-tap-name="${escapeHtml(p.name)}" data-tap-type="child" title="Link as Child" class="py-1 rounded-lg text-[10px] font-bold bg-emerald-500/10 hover:bg-emerald-600 text-emerald-700 dark:text-emerald-300 hover:text-white border border-emerald-500/20 transition-colors">Ch</button>
+                  <button type="button" data-tap-id="${escapeHtml(p.id)}" data-tap-name="${escapeHtml(p.name)}" data-tap-type="parent" class="py-1 rounded-lg text-[10px] font-bold bg-sky-500/10 hover:bg-sky-600 text-sky-700 dark:text-sky-300 hover:text-white border border-sky-500/20 transition-colors">P</button>
+                  <button type="button" data-tap-id="${escapeHtml(p.id)}" data-tap-name="${escapeHtml(p.name)}" data-tap-type="spouse" class="py-1 rounded-lg text-[10px] font-bold bg-violet-500/10 hover:bg-violet-600 text-violet-700 dark:text-violet-300 hover:text-white border border-violet-500/20 transition-colors">Sp</button>
+                  <button type="button" data-tap-id="${escapeHtml(p.id)}" data-tap-name="${escapeHtml(p.name)}" data-tap-type="sibling" class="py-1 rounded-lg text-[10px] font-bold bg-cyan-500/10 hover:bg-cyan-600 text-cyan-700 dark:text-cyan-300 hover:text-white border border-cyan-500/20 transition-colors">Sb</button>
+                  <button type="button" data-tap-id="${escapeHtml(p.id)}" data-tap-name="${escapeHtml(p.name)}" data-tap-type="child" class="py-1 rounded-lg text-[10px] font-bold bg-emerald-500/10 hover:bg-emerald-600 text-emerald-700 dark:text-emerald-300 hover:text-white border border-emerald-500/20 transition-colors">Ch</button>
                 </div>
               </div>`;
             }).join('');
@@ -770,11 +1035,10 @@
     }
 
     // ---------------------------------------------------------------
-    // 3. Bulk Add Relative Modal (only rendered for editors/admins)
+    // Bulk Add Relative Modal
     // ---------------------------------------------------------------
     const modal = document.getElementById('rel-modal');
     if (!modal) return;
-
     const openBtn = document.getElementById('btn-open-rel-modal');
     const closeBtn = document.getElementById('rel-modal-close');
     const cancelBtn = document.getElementById('rel-modal-cancel');
@@ -786,7 +1050,6 @@
     const hiddenInputs = document.getElementById('rel-hidden-inputs');
     const submitBtn = document.getElementById('rel-submit-btn');
     const excludeId = modal.dataset.excludeId || '';
-
     const picked = new Map();
 
     function renderPicked() {
@@ -795,7 +1058,6 @@
       selectedWrap.classList.toggle('hidden', count === 0);
       submitBtn.disabled = count === 0;
       submitBtn.textContent = count > 1 ? `Save All Links (${count})` : 'Save Link';
-
       chipsEl.innerHTML = '';
       hiddenInputs.innerHTML = '';
       picked.forEach((name, id) => {
@@ -803,43 +1065,22 @@
         chip.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-500/35 text-[11px] font-medium text-sky-700 dark:text-sky-200';
         chip.innerHTML = `<span>${escapeHtml(name)}</span><button type="button" data-unpick="${escapeHtml(id)}" class="text-sky-500 hover:text-sky-900 dark:hover:text-white leading-none">×</button>`;
         chipsEl.appendChild(chip);
-
         const inp = document.createElement('input');
-        inp.type = 'hidden';
-        inp.name = 'other_ids';
-        inp.value = id;
+        inp.type = 'hidden'; inp.name = 'other_ids'; inp.value = id;
         hiddenInputs.appendChild(inp);
       });
-
       chipsEl.querySelectorAll('[data-unpick]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          picked.delete(btn.dataset.unpick);
-          renderPicked();
-        });
+        btn.addEventListener('click', () => { picked.delete(btn.dataset.unpick); renderPicked(); });
       });
-    }
-
-    function addPicked(id, name) {
-      picked.set(String(id), name);
-      renderPicked();
     }
 
     function openModal() { modal.classList.remove('hidden'); searchInp.focus(); }
     function closeModal() { modal.classList.add('hidden'); }
-
-    if (openBtn) openBtn.addEventListener('click', () => {
-      picked.clear();
-      renderPicked();
-      searchInp.value = '';
-      resultsEl.innerHTML = '';
-      openModal();
-    });
+    if (openBtn) openBtn.addEventListener('click', () => { picked.clear(); renderPicked(); searchInp.value = ''; resultsEl.innerHTML = ''; openModal(); });
     if (closeBtn) closeBtn.addEventListener('click', closeModal);
     if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
     modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeModal();
-    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeModal(); });
 
     let timer = null;
     searchInp.addEventListener('input', () => {
@@ -870,7 +1111,8 @@
           }).join('');
           resultsEl.querySelectorAll('[data-pick-id]').forEach(b => {
             b.addEventListener('click', () => {
-              addPicked(b.dataset.pickId, b.dataset.pickName);
+              picked.set(String(b.dataset.pickId), b.dataset.pickName);
+              renderPicked();
               const badge = b.querySelector('span');
               if (badge) { badge.textContent = 'Added ✓'; badge.className = 'text-[10px] font-semibold text-sky-600 dark:text-sky-300'; }
               b.className = 'w-full text-left px-2.5 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 transition-colors bg-sky-500/15 border-sky-500/40';
