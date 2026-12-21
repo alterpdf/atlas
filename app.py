@@ -541,19 +541,14 @@ def logout():
 _stats_cache = {"ts": 0.0, "data": None}
 
 
+def invalidate_people_count_cache():
+    _stats_cache["ts"] = 0.0
+    _stats_cache["data"] = None
+
+
 def fast_people_count(db):
-    """Instant people count on Postgres (avoids full 270k-row scan on every Dashboard load)."""
-    if not raw_db_url.startswith("sqlite"):
-        try:
-            from sqlalchemy import text
-            row = db.execute(text(
-                "SELECT GREATEST(reltuples::bigint, 0) FROM pg_class WHERE relname = 'persons'"
-            )).fetchone()
-            if row and row[0] and row[0] > 0:
-                return int(row[0])
-        except Exception:
-            pass
-    return db.query(Person).count()
+    """Exact count of persons (cached for 60s via get_cached_total_people)."""
+    return int(db.query(func.count(Person.id)).scalar() or 0)
 
 
 def get_cached_total_people(db):
@@ -1698,6 +1693,7 @@ def create_person():
     person = Person(code=code, name=name, region=region, tag=tag, summary=summary)
     db.add(person)
     db.commit()
+    invalidate_people_count_cache()
     log_audit(db, "edit", f"Created person record {code} ({name})")
     flash(f"Added {name} ({code}).", "success")
     return redirect(url_for("person_profile", person_id=person.id))
@@ -1914,6 +1910,7 @@ def sync_user_to_person(db, user):
         status="verified",
     )
     db.add(person)
+    invalidate_people_count_cache()
     return "created"
 
 
