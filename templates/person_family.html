@@ -289,7 +289,7 @@
         </div>
 
         <!-- EXTENDED MULTI-GENERATION CLAN TREE -->
-        <div id="ft-extended-tree" class="hidden relative z-10 flex flex-col items-center gap-14 pt-8 pb-6"></div>
+        <div id="ft-extended-tree" class="hidden relative z-10"></div>
       </div>
     </div>
 
@@ -619,119 +619,286 @@
       return 'Great-Grandchildren';
     }
 
-    function drawExtendedConnections() {
-      if (!extData || !svg) return;
-      svg.innerHTML = '';
-      const nodeEls = {};
-      extendedTree.querySelectorAll('[data-ext-id]').forEach(el => {
-        nodeEls[el.dataset.extId] = relRect(el);
-      });
-      const nodeMeta = {};
-      extData.nodes.forEach(n => { nodeMeta[String(n.id)] = n; });
+    // ---------------------------------------------------------------
+    // Classic Minimalist Genealogical Tree (Circles + Names + Hearts)
+    // ---------------------------------------------------------------
+    const RING_COLORS = [
+      { ring: '#0284c7', bg: 'rgba(2,132,199,0.14)', text: '#0369a1' }, // sky
+      { ring: '#0d9488', bg: 'rgba(13,148,136,0.14)', text: '#0f766e' }, // teal
+      { ring: '#7c3aed', bg: 'rgba(124,58,237,0.14)', text: '#6d28d9' }, // violet
+      { ring: '#16a34a', bg: 'rgba(22,163,74,0.14)', text: '#15803d' },  // green
+      { ring: '#d97706', bg: 'rgba(217,119,6,0.14)', text: '#b45309' },  // amber
+      { ring: '#e11d48', bg: 'rgba(225,29,72,0.14)', text: '#be123c' },  // rose
+    ];
 
-      extData.edges.forEach(e => {
-        const a = nodeEls[String(e.source)];
-        const b = nodeEls[String(e.target)];
-        if (!a || !b) return;
-        const ma = nodeMeta[String(e.source)];
-        const mb = nodeMeta[String(e.target)];
-        if (!ma || !mb) return;
-
-        let pathEl;
-        if (e.type === 'spouse') {
-          const sx = a.cx < b.cx ? a.right : a.left;
-          const ex = a.cx < b.cx ? b.left : b.right;
-          const mx = (sx + ex) / 2;
-          pathEl = makePath(`M ${sx} ${a.cy} C ${mx} ${a.cy}, ${mx} ${b.cy}, ${ex} ${b.cy}`, 'rgba(139, 92, 246, 0.72)', 2, '5 4', 'ext-edge');
-        } else if (e.type === 'sibling' || ma.gen === mb.gen) {
-          const topY = Math.min(a.top, b.top) - 16;
-          pathEl = makePath(`M ${a.cx} ${a.top} L ${a.cx} ${topY} L ${b.cx} ${topY} L ${b.cx} ${b.top}`, 'rgba(6, 182, 212, 0.5)', 1.8, '', 'ext-edge');
-        } else {
-          const upper = a.cy < b.cy ? a : b;
-          const lower = a.cy < b.cy ? b : a;
-          const midY = (upper.bottom + lower.top) / 2;
-          const color = e.is_direct ? 'rgba(56, 189, 248, 0.8)' : 'rgba(148, 163, 184, 0.55)';
-          pathEl = makePath(`M ${upper.cx} ${upper.bottom} C ${upper.cx} ${midY}, ${lower.cx} ${midY}, ${lower.cx} ${lower.top}`, color, e.is_direct ? 2.2 : 1.7, '', 'ext-edge');
-        }
-        pathEl.dataset.src = String(e.source);
-        pathEl.dataset.tgt = String(e.target);
-        svg.appendChild(pathEl);
-      });
+    function makeHeartSvg(cx, cy, color) {
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.setAttribute('transform', `translate(${cx}, ${cy})`);
+      const bg = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      bg.setAttribute('r', '9');
+      bg.setAttribute('fill', document.documentElement.classList.contains('dark') ? '#080A0F' : '#f8fafc');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', 'M0 4.2 C -0.4 3.8, -5.2 0.8, -5.2 -2 C -5.2 -3.8, -3.7 -5, -2.1 -5 C -1 -5, -0.2 -4.3, 0 -3.6 C 0.2 -4.3, 1 -5, 2.1 -5 C 3.7 -5, 5.2 -3.8, 5.2 -2 C 5.2 0.8, 0.4 3.8, 0 4.2 Z');
+      path.setAttribute('fill', color);
+      g.appendChild(bg);
+      g.appendChild(path);
+      return g;
     }
 
-    function renderExtendedStats(data) {
-      const counts = {};
-      data.nodes.forEach(n => {
-        if (n.is_center) return;
-        counts[n.role] = (counts[n.role] || 0) + 1;
+    let lastExtLayout = null;
+
+    function drawExtendedConnections() {
+      if (!svg || !lastExtLayout) return;
+      svg.innerHTML = '';
+      const { couples, branches } = lastExtLayout;
+
+      // Couple horizontal bars + heart icons
+      couples.forEach(cp => {
+        const line = makePath(`M ${cp.x1} ${cp.y} L ${cp.x2} ${cp.y}`, cp.color, 1.8, '', 'ext-edge');
+        line.dataset.src = String(cp.id1);
+        line.dataset.tgt = String(cp.id2);
+        svg.appendChild(line);
+        svg.appendChild(makeHeartSvg(cp.mx, cp.y, cp.color));
       });
-      const pills = [`<span class="px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/30 font-bold text-sky-700 dark:text-sky-200">${data.nodes.length} People</span>`];
-      Object.entries(counts).slice(0, 8).forEach(([role, cnt]) => {
-        pills.push(`<span class="px-2 py-1 rounded-lg bg-slate-100 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08] font-medium text-slate-600 dark:text-slate-300">${escapeHtml(role)}: <strong class="font-mono">${cnt}</strong></span>`);
+
+      // Orthogonal parent -> horizontal bus -> children elbows
+      branches.forEach(br => {
+        const stem = makePath(`M ${br.originX} ${br.originY} L ${br.originX} ${br.busY}`, br.color, 1.8, '', 'ext-edge');
+        stem.dataset.src = String(br.parentId);
+        stem.dataset.tgt = String(br.children[0].id);
+        svg.appendChild(stem);
+
+        if (br.busRight > br.busLeft) {
+          svg.appendChild(makePath(`M ${br.busLeft} ${br.busY} L ${br.busRight} ${br.busY}`, br.color, 1.8, '', 'ext-edge'));
+        }
+        br.children.forEach(ch => {
+          const drop = makePath(`M ${ch.x} ${br.busY} L ${ch.x} ${ch.top}`, br.color, 1.8, '', 'ext-edge');
+          drop.dataset.src = String(br.parentId);
+          drop.dataset.tgt = String(ch.id);
+          svg.appendChild(drop);
+        });
       });
-      if (data.truncated) {
-        pills.push(`<span class="px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 font-semibold">Showing first 160</span>`);
-      }
-      statsExt.innerHTML = pills.join('');
     }
 
     function renderExtendedTree(data) {
-      const byGen = new Map();
-      data.nodes.forEach(n => {
-        if (!byGen.has(n.gen)) byGen.set(n.gen, []);
-        byGen.get(n.gen).push(n);
-      });
-      const gens = Array.from(byGen.keys()).sort((a, b) => a - b);
+      const nodesById = new Map();
+      data.nodes.forEach(n => nodesById.set(n.id, n));
 
-      extendedTree.innerHTML = gens.map(g => {
-        const row = byGen.get(g);
-        const cards = row.map(n => {
-          const st = CAT_STYLE[n.category] || CAT_STYLE.extended;
-          return `<div data-ext-id="${escapeHtml(n.id)}" class="ext-node group relative w-[180px] rounded-2xl bg-white dark:bg-[#12151C] border ${st.border} shadow-lg shadow-slate-950/5 dark:shadow-black/40 p-2.5">
-            <a href="${escapeHtml(n.profile_url)}" class="flex items-center gap-2.5 min-w-0">
-              <div class="w-8 h-8 rounded-lg ${st.avatar} text-[11px] font-extrabold flex items-center justify-center shrink-0">${escapeHtml(initialsOf(n.name))}</div>
-              <div class="min-w-0 text-left">
-                <div class="text-[9px] font-bold uppercase tracking-wider ${st.badge} truncate">${escapeHtml(n.role)}</div>
-                <div class="text-xs font-bold text-slate-900 dark:text-white truncate">${escapeHtml(n.name)}</div>
-                <div class="text-[10px] font-mono text-slate-500 truncate">${escapeHtml(n.via || n.house_name || n.island || n.code)}</div>
-              </div>
-            </a>
-            ${n.is_center ? '' : `<a href="${escapeHtml(n.family_url)}" class="opacity-0 group-hover:opacity-100 absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-slate-800 dark:bg-sky-600 text-white text-[9px] font-bold shadow transition-opacity whitespace-nowrap">Center Tree →</a>`}
-          </div>`;
-        }).join('');
-        return `<div class="flex flex-col items-center gap-2.5 w-full">
-          <div class="px-2.5 py-0.5 rounded-full bg-slate-200/70 dark:bg-white/[0.06] text-[9px] font-bold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">${escapeHtml(genHeading(g))}</div>
-          <div class="flex flex-wrap justify-center gap-4 max-w-[1400px]">${cards}</div>
-        </div>`;
-      }).join('');
+      const parentsOf = new Map();
+      const childrenOf = new Map();
+      const spousesOf = new Map();
+      const ensure = (map, k) => { if (!map.has(k)) map.set(k, new Set()); return map.get(k); };
 
-      // Hover highlight to trace connected relatives
-      const allNodes = extendedTree.querySelectorAll('.ext-node');
-      allNodes.forEach(nodeEl => {
-        nodeEl.addEventListener('mouseenter', () => {
-          const id = nodeEl.dataset.extId;
-          const neighbors = new Set([id]);
-          svg.querySelectorAll('.ext-edge').forEach(edge => {
-            if (edge.dataset.src === id || edge.dataset.tgt === id) {
-              neighbors.add(edge.dataset.src);
-              neighbors.add(edge.dataset.tgt);
-              edge.setAttribute('stroke-width', '3');
-              edge.style.opacity = '1';
-            } else {
-              edge.style.opacity = '0.12';
-            }
-          });
-          allNodes.forEach(other => {
-            other.classList.toggle('ext-dimmed', !neighbors.has(other.dataset.extId));
-          });
-        });
-        nodeEl.addEventListener('mouseleave', () => {
-          allNodes.forEach(other => other.classList.remove('ext-dimmed'));
-          svg.querySelectorAll('.ext-edge').forEach(edge => {
-            edge.style.opacity = '';
-          });
-        });
+      data.edges.forEach(e => {
+        const t = e.type;
+        if (t === 'father' || t === 'mother') {
+          ensure(parentsOf, e.target).add(e.source);
+          ensure(childrenOf, e.source).add(e.target);
+        } else if (t === 'child') {
+          ensure(childrenOf, e.target).add(e.source);
+          ensure(parentsOf, e.source).add(e.target);
+        } else if (t === 'spouse') {
+          ensure(spousesOf, e.source).add(e.target);
+          ensure(spousesOf, e.target).add(e.source);
+        }
       });
+
+      // Layout constants (compact minimalist circles + name)
+      const CIRCLE = 52;
+      const NODE_W = 104;
+      const COUPLE_GAP = 42;
+      const SIB_GAP = 26;
+      const ROW_H = 148;
+      const PAD_X = 60;
+      const PAD_Y = 56;
+
+      // Pick root ancestors: start from lowest generation with no parents inside the graph
+      const sortedAll = [...data.nodes].sort((a, b) => a.gen - b.gen || a.name.localeCompare(b.name));
+      const roots = sortedAll.filter(n => !parentsOf.has(n.id) || parentsOf.get(n.id).size === 0);
+      const minGen = sortedAll.length ? sortedAll[0].gen : 0;
+
+      const placed = new Set();
+      let colorIdx = 0;
+
+      function nextColor() {
+        const c = RING_COLORS[colorIdx % RING_COLORS.length];
+        colorIdx += 1;
+        return c;
+      }
+
+      function buildUnit(personIdNum, color) {
+        if (placed.has(personIdNum)) return null;
+        placed.add(personIdNum);
+        const unitColor = color || nextColor();
+
+        // Attach unplaced spouses side-by-side
+        const spouses = [];
+        for (const sid of (spousesOf.get(personIdNum) || [])) {
+          if (!placed.has(sid) && nodesById.has(sid)) {
+            placed.add(sid);
+            spouses.push(sid);
+          }
+        }
+
+        // Collect all children of this person or their spouses
+        const childSet = new Set();
+        for (const cid of (childrenOf.get(personIdNum) || [])) childSet.add(cid);
+        spouses.forEach(sid => {
+          for (const cid of (childrenOf.get(sid) || [])) childSet.add(cid);
+        });
+
+        const childIds = Array.from(childSet)
+          .filter(cid => !placed.has(cid) && nodesById.has(cid))
+          .sort((a, b) => {
+            const na = nodesById.get(a);
+            const nb = nodesById.get(b);
+            return (na.birthdate || '').localeCompare(nb.birthdate || '') || na.name.localeCompare(nb.name);
+          });
+
+        const children = [];
+        childIds.forEach(cid => {
+          const cu = buildUnit(cid, unitColor);
+          if (cu) children.push(cu);
+        });
+
+        const pairCount = 1 + spouses.length;
+        const ownW = pairCount * NODE_W + (pairCount - 1) * COUPLE_GAP;
+        const childrenW = children.length
+          ? children.reduce((sum, ch) => sum + ch.width, 0) + (children.length - 1) * SIB_GAP
+          : 0;
+
+        return {
+          primary: personIdNum,
+          spouses,
+          children,
+          color: unitColor,
+          ownW,
+          childrenW,
+          width: Math.max(ownW, childrenW),
+        };
+      }
+
+      const forest = [];
+      // Build top-down starting from earliest generation roots
+      roots.forEach(r => {
+        if (!placed.has(r.id)) {
+          const u = buildUnit(r.id, null);
+          if (u) forest.push(u);
+        }
+      });
+      // Catch any remaining nodes (e.g. cyclic or sibling-only links)
+      sortedAll.forEach(n => {
+        if (!placed.has(n.id)) {
+          const u = buildUnit(n.id, null);
+          if (u) forest.push(u);
+        }
+      });
+
+      const positions = new Map(); // id -> { x, y, node, color }
+      const couples = [];
+      const branches = [];
+
+      function assignCoords(unit, leftX, depth) {
+        const y = PAD_Y + depth * ROW_H;
+        const unitCenterX = leftX + unit.width / 2;
+
+        // Place couple centered above its children
+        const startCoupleX = unitCenterX - unit.ownW / 2 + NODE_W / 2;
+        const memberIds = [unit.primary, ...unit.spouses];
+        memberIds.forEach((mid, i) => {
+          const mx = startCoupleX + i * (NODE_W + COUPLE_GAP);
+          positions.set(mid, { x: mx, y, node: nodesById.get(mid), color: unit.color });
+        });
+
+        const circleCenterY = y + CIRCLE / 2;
+        for (let i = 0; i < memberIds.length - 1; i++) {
+          const a = positions.get(memberIds[i]);
+          const b = positions.get(memberIds[i + 1]);
+          couples.push({
+            id1: memberIds[i],
+            id2: memberIds[i + 1],
+            x1: a.x + CIRCLE / 2,
+            x2: b.x - CIRCLE / 2,
+            mx: (a.x + b.x) / 2,
+            y: circleCenterY,
+            color: unit.color.ring,
+          });
+        }
+
+        // Place children left-to-right
+        if (unit.children.length) {
+          let curX = unitCenterX - unit.childrenW / 2;
+          const childAnchors = [];
+          unit.children.forEach(ch => {
+            assignCoords(ch, curX, depth + 1);
+            const chPos = positions.get(ch.primary);
+            childAnchors.push({ id: ch.primary, x: chPos.x, top: chPos.y });
+            curX += ch.width + SIB_GAP;
+          });
+
+          const originX = memberIds.length >= 2
+            ? (positions.get(memberIds[0]).x + positions.get(memberIds[1]).x) / 2
+            : positions.get(memberIds[0]).x;
+          const originY = memberIds.length >= 2 ? circleCenterY : (y + CIRCLE);
+          const nextRowTop = PAD_Y + (depth + 1) * ROW_H;
+          const busY = y + CIRCLE + (nextRowTop - (y + CIRCLE)) * 0.62;
+          const busLeft = Math.min(originX, ...childAnchors.map(c => c.x));
+          const busRight = Math.max(originX, ...childAnchors.map(c => c.x));
+
+          branches.push({
+            parentId: unit.primary,
+            originX,
+            originY,
+            busY,
+            busLeft,
+            busRight,
+            color: unit.color.ring,
+            children: childAnchors,
+          });
+        }
+      }
+
+      let cursorX = PAD_X;
+      let maxDepth = 0;
+      function findDepth(u, d) {
+        if (d > maxDepth) maxDepth = d;
+        u.children.forEach(c => findDepth(c, d + 1));
+      }
+      forest.forEach(u => {
+        const rootNode = nodesById.get(u.primary);
+        const startD = Math.max(0, (rootNode ? rootNode.gen : minGen) - minGen);
+        assignCoords(u, cursorX, startD);
+        findDepth(u, startD);
+        cursorX += u.width + SIB_GAP * 2;
+      });
+
+      const totalW = Math.max(600, cursorX + PAD_X);
+      const totalH = Math.max(460, PAD_Y * 2 + (maxDepth + 1) * ROW_H);
+
+      extendedTree.style.width = `${totalW}px`;
+      extendedTree.style.height = `${totalH}px`;
+      svg.setAttribute('width', totalW);
+      svg.setAttribute('height', totalH);
+      svg.style.width = `${totalW}px`;
+      svg.style.height = `${totalH}px`;
+
+      const html = [];
+      positions.forEach(pos => {
+        const n = pos.node;
+        const ring = n.is_center ? '#0ea5e9' : pos.color.ring;
+        const glow = n.is_center ? 'box-shadow:0 0 0 4px rgba(14,165,233,0.28), 0 8px 24px -6px rgba(14,165,233,0.5);' : '';
+        const borderW = n.is_center ? 3.5 : 2.5;
+        html.push(`<div data-ext-id="${escapeHtml(n.id)}" title="${escapeHtml(n.name)} (${escapeHtml(n.role)})" class="ext-node group absolute flex flex-col items-center text-center" style="left:${pos.x - NODE_W / 2}px; top:${pos.y}px; width:${NODE_W}px;">
+          <a href="${escapeHtml(n.profile_url)}" class="flex flex-col items-center group/link">
+            <div class="rounded-full flex items-center justify-center font-extrabold text-sm bg-white dark:bg-[#12151C] shadow-md transition-transform group-hover/link:scale-105" style="width:${CIRCLE}px; height:${CIRCLE}px; border:${borderW}px solid ${ring}; color:${ring}; ${glow}">
+              ${escapeHtml(initialsOf(n.name))}
+            </div>
+            <div class="mt-1.5 text-[11px] font-bold leading-tight text-slate-800 dark:text-slate-100 max-w-[100px] break-words group-hover/link:text-sky-500 transition-colors">${escapeHtml(n.name)}</div>
+          </a>
+        </div>`);
+      });
+      extendedTree.innerHTML = html.join('');
+      lastExtLayout = { couples, branches };
 
       requestAnimationFrame(() => {
         drawExtendedConnections();
@@ -835,6 +1002,10 @@
       extendedTree.classList.toggle('hidden', nextMode !== 'extended');
 
       if (nextMode === 'immediate') {
+        svg.style.width = '';
+        svg.style.height = '';
+        svg.removeAttribute('width');
+        svg.removeAttribute('height');
         scale = 1; tx = 0; ty = 0;
         applyTransform();
         requestAnimationFrame(drawImmediateConnections);
