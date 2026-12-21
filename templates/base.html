@@ -213,7 +213,7 @@
   <!-- Subtle Tactical Grid Backdrop -->
   <div class="fixed inset-0 -z-10 pointer-events-none tactical-bg"></div>
 
-  {% if user %}
+  {% if user and request.endpoint != 'change_password' %}
   <script>
     try {
       if (localStorage.getItem('atlas_sidebar_expanded') === '1') {
@@ -310,6 +310,10 @@
             <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">{{ 'Super Admin' if user.is_super_admin else 'Member' }}</div>
           </div>
         </div>
+        <a href="{{ url_for('change_password') }}" title="Change Password" class="sb-btn w-full h-9 flex items-center rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white transition-colors">
+          <i data-lucide="key-round" class="w-4 h-4 shrink-0"></i>
+          <span class="sb-label">Change Password</span>
+        </a>
         <form method="post" action="{{ url_for('logout') }}">
           <button type="submit" title="Sign Out" class="sb-btn w-full h-9 flex items-center rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400 transition-colors">
             <i data-lucide="log-out" class="w-4 h-4 shrink-0"></i>
