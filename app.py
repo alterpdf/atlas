@@ -464,6 +464,46 @@ def login():
     return render_template("login.html")
 
 
+@app.route("/account")
+@login_required
+def account_profile():
+    db = get_db()
+    user = current_user()
+    family_links = db.query(PersonRelationship).filter_by(created_by=user.name).count()
+    phones_added = db.query(PersonPhone).filter_by(added_by=user.name).count()
+    socials_linked = db.query(PersonAccount).filter_by(linked_by=user.name).count()
+    searches_run = db.query(AuditLog).filter_by(actor_name=user.name, category="search").count()
+    total_edits = db.query(AuditLog).filter_by(actor_name=user.name, category="edit").count()
+    recent_activity = (
+        db.query(AuditLog)
+        .filter_by(actor_name=user.name)
+        .order_by(AuditLog.created_at.desc())
+        .limit(25)
+        .all()
+    )
+    devices = (
+        db.query(Device)
+        .filter_by(user_id=user.id)
+        .order_by(Device.created_at.desc())
+        .all()
+    )
+    stats = {
+        "family_links": family_links,
+        "phones_added": phones_added,
+        "socials_linked": socials_linked,
+        "searches_run": searches_run,
+        "total_edits": total_edits,
+        "total_contributions": family_links + phones_added + socials_linked,
+    }
+    return render_template(
+        "account.html",
+        profile_user=user,
+        stats=stats,
+        recent_activity=recent_activity,
+        devices=devices,
+    )
+
+
 @app.route("/change-password", methods=["GET", "POST"])
 @login_required
 def change_password():
