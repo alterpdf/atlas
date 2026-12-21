@@ -81,6 +81,19 @@ class User(Base):
     can_link = Column(Boolean, default=False, nullable=False)
     can_graph = Column(Boolean, default=True, nullable=False)
     can_export = Column(Boolean, default=False, nullable=False)
+    role_title = Column(String(120), default="", nullable=False)
+    badge_number = Column(String(40), default="", nullable=False)
+    date_of_birth = Column(String(40), default="", nullable=False)
+    gender = Column(String(30), default="", nullable=False)
+    blood_group = Column(String(16), default="", nullable=False)
+    permanent_address = Column(Text, default="", nullable=False)
+    present_address = Column(Text, default="", nullable=False)
+    email = Column(String(160), default="", nullable=False)
+    mobile = Column(String(60), default="", nullable=False)
+    phone = Column(String(60), default="", nullable=False)
+    id_card = Column(String(60), default="", nullable=False)
+    passport = Column(String(60), default="", nullable=False)
+    department = Column(String(160), default="", nullable=False)
     created_at = Column(DateTime, default=utcnow)
     last_login_at = Column(DateTime, nullable=True)
 
@@ -243,6 +256,24 @@ def run_light_migrations():
                     conn.execute(text("ALTER TABLE users ALTER COLUMN email DROP NOT NULL"))
                 except Exception:
                     pass
+            user_add_cols = [
+                ("role_title", "VARCHAR(120) DEFAULT ''"),
+                ("badge_number", "VARCHAR(40) DEFAULT ''"),
+                ("date_of_birth", "VARCHAR(40) DEFAULT ''"),
+                ("gender", "VARCHAR(30) DEFAULT ''"),
+                ("blood_group", "VARCHAR(16) DEFAULT ''"),
+                ("permanent_address", "TEXT DEFAULT ''"),
+                ("present_address", "TEXT DEFAULT ''"),
+                ("email", "VARCHAR(160) DEFAULT ''"),
+                ("mobile", "VARCHAR(60) DEFAULT ''"),
+                ("phone", "VARCHAR(60) DEFAULT ''"),
+                ("id_card", "VARCHAR(60) DEFAULT ''"),
+                ("passport", "VARCHAR(60) DEFAULT ''"),
+                ("department", "VARCHAR(160) DEFAULT ''"),
+            ]
+            for col, coltype in user_add_cols:
+                if col not in ucols:
+                    conn.execute(text(f"ALTER TABLE users ADD COLUMN {col} {coltype}"))
 
     if "persons" in tables:
         pcols = {c["name"] for c in inspector.get_columns("persons")}
@@ -425,29 +456,18 @@ def login():
             flash("Incorrect username or password.", "warn")
             return render_template("login.html")
 
-        # Device check: auto-approve user's first device; require admin approval for new ones
+        # Allow immediate login on any device with valid credentials (no admin approval step)
         device_token = request.cookies.get("atlas_device_token") or session.get("device_token")
         device = db.query(Device).filter_by(user_id=user.id, token=device_token).first() if device_token else None
         if not device:
-            has_any_device = db.query(Device).filter_by(user_id=user.id).count() > 0
             new_token = secrets.token_hex(24)
-            if not has_any_device or user.is_super_admin:
-                device = Device(user_id=user.id, device_label=request.headers.get("User-Agent", "Browser")[:120], token=new_token, status="approved", reviewed_at=utcnow())
-                db.add(device)
-                db.commit()
-                device_token = new_token
-            else:
-                device = Device(user_id=user.id, device_label=request.headers.get("User-Agent", "New Browser")[:120], token=new_token, status="pending")
-                db.add(device)
-                db.commit()
-                log_audit(db, "device", f"New device approval requested by {user.name}", actor=user.name)
-                flash("This new device needs Super Admin approval before you can log in.", "warn")
-                resp = app.make_response(render_template("login.html"))
-                resp.set_cookie("atlas_device_token", new_token, max_age=60 * 60 * 24 * 365, httponly=True, samesite="Lax")
-                return resp
+            device = Device(user_id=user.id, device_label=request.headers.get("User-Agent", "Browser")[:120], token=new_token, status="approved", reviewed_at=utcnow())
+            db.add(device)
+            db.commit()
         elif device.status != "approved":
-            flash("This device is waiting for approval (or was rejected) by the Super Admin.", "warn")
-            return render_template("login.html")
+            device.status = "approved"
+            device.reviewed_at = utcnow()
+            db.commit()
 
         user.last_login_at = utcnow()
         db.commit()
@@ -467,41 +487,8 @@ def login():
 @app.route("/account")
 @login_required
 def account_profile():
-    db = get_db()
     user = current_user()
-    family_links = db.query(PersonRelationship).filter_by(created_by=user.name).count()
-    phones_added = db.query(PersonPhone).filter_by(added_by=user.name).count()
-    socials_linked = db.query(PersonAccount).filter_by(linked_by=user.name).count()
-    searches_run = db.query(AuditLog).filter_by(actor_name=user.name, category="search").count()
-    total_edits = db.query(AuditLog).filter_by(actor_name=user.name, category="edit").count()
-    recent_activity = (
-        db.query(AuditLog)
-        .filter_by(actor_name=user.name)
-        .order_by(AuditLog.created_at.desc())
-        .limit(25)
-        .all()
-    )
-    devices = (
-        db.query(Device)
-        .filter_by(user_id=user.id)
-        .order_by(Device.created_at.desc())
-        .all()
-    )
-    stats = {
-        "family_links": family_links,
-        "phones_added": phones_added,
-        "socials_linked": socials_linked,
-        "searches_run": searches_run,
-        "total_edits": total_edits,
-        "total_contributions": family_links + phones_added + socials_linked,
-    }
-    return render_template(
-        "account.html",
-        profile_user=user,
-        stats=stats,
-        recent_activity=recent_activity,
-        devices=devices,
-    )
+    return render_template("account.html", profile_user=user)
 
 
 @app.route("/change-password", methods=["GET", "POST"])
@@ -1861,6 +1848,51 @@ def admin_create_member():
     db.commit()
     log_audit(db, "admin", f"Created member account {name} ({username})")
     flash(f"Created {name}! Temporary password (share privately): {temp_pw}", "success")
+    return redirect(url_for("admin", tab="members"))
+
+
+@app.route("/admin/members/<int:user_id>/edit", methods=["POST"])
+@login_required
+@super_admin_required
+def admin_edit_member(user_id):
+    db = get_db()
+    m = db.get(User, user_id)
+    if not m:
+        abort(404)
+
+    new_name = request.form.get("name", "").strip()[:120]
+    new_username = request.form.get("username", "").strip().lower()[:120]
+    if not new_name or not new_username:
+        flash("Full name and username are required.", "warn")
+        return redirect(url_for("admin", tab="members"))
+
+    conflict = db.query(User).filter(User.username == new_username, User.id != m.id).first()
+    if conflict:
+        flash("That username is already taken by another member.", "warn")
+        return redirect(url_for("admin", tab="members"))
+
+    m.name = new_name
+    m.username = new_username
+    m.role_title = request.form.get("role_title", "").strip()[:120]
+    m.badge_number = request.form.get("badge_number", "").strip()[:40]
+    m.date_of_birth = request.form.get("date_of_birth", "").strip()[:40]
+    m.gender = request.form.get("gender", "").strip()[:30]
+    m.blood_group = request.form.get("blood_group", "").strip()[:16]
+    m.permanent_address = request.form.get("permanent_address", "").strip()
+    m.present_address = request.form.get("present_address", "").strip()
+    m.email = request.form.get("email", "").strip()[:160]
+    m.mobile = request.form.get("mobile", "").strip()[:60]
+    m.phone = request.form.get("phone", "").strip()[:60]
+    m.id_card = request.form.get("id_card", "").strip()[:60]
+    m.passport = request.form.get("passport", "").strip()[:60]
+    m.department = request.form.get("department", "").strip()[:160]
+    db.commit()
+
+    if session.get("user_id") == m.id:
+        session["user_name"] = m.name
+
+    log_audit(db, "admin", f"Updated profile details for {m.name} (@{m.username})")
+    flash(f"Updated profile for {m.name}.", "success")
     return redirect(url_for("admin", tab="members"))
 
 
