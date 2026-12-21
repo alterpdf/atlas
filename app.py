@@ -260,6 +260,16 @@ def run_light_migrations():
                     conn.execute(text("ALTER TABLE users ALTER COLUMN email DROP NOT NULL"))
                 except Exception:
                     pass
+                # Drop legacy unique constraint/index on email so multiple users can leave email blank
+                for stmt in (
+                    "ALTER TABLE users DROP CONSTRAINT IF EXISTS ix_users_email",
+                    "ALTER TABLE users DROP CONSTRAINT IF EXISTS users_email_key",
+                    "DROP INDEX IF EXISTS ix_users_email",
+                ):
+                    try:
+                        conn.execute(text(stmt))
+                    except Exception:
+                        pass
             user_add_cols = [
                 ("role_title", "VARCHAR(120) DEFAULT ''"),
                 ("badge_number", "VARCHAR(40) DEFAULT ''"),
