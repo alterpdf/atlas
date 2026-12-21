@@ -22,10 +22,97 @@
   </div>
 
   {% if tab == 'members' %}
-    <form method="post" action="{{ url_for('admin_create_member') }}" class="glass rounded-xl p-4 flex flex-wrap gap-2 items-center ops-reveal" style="--delay: 60ms;">
-      <input name="name" required placeholder="Member name" class="px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
-      <input name="username" type="text" required placeholder="Username (e.g. member2)" class="px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
-      <button type="submit" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors">+ Add Member</button>
+    <!-- Add Member Card (with ID Card auto-fill & DB sync) -->
+    <form method="post" action="{{ url_for('admin_create_member') }}" id="create-member-form" class="glass rounded-xl p-4 sm:p-5 space-y-3 ops-reveal" style="--delay: 60ms;">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">Add New Member</h2>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Enter an ID Card number to auto-fill details from the database, or create/update the profile automatically.</p>
+        </div>
+        <button type="button" id="cm-toggle-details" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/[0.1] border border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-slate-300 transition-colors">
+          + More Details
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-end">
+        <div class="lg:col-span-3">
+          <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">ID Card</label>
+          <div class="flex gap-1.5">
+            <input name="id_card" id="cm-id-card" placeholder="e.g. A331867" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+            <button type="button" id="cm-lookup-btn" class="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/[0.1] border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 transition-colors shrink-0">Lookup</button>
+          </div>
+        </div>
+        <div class="lg:col-span-4">
+          <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Full Name *</label>
+          <input name="name" id="cm-name" required placeholder="Auto-filled from ID or enter name" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+        </div>
+        <div class="lg:col-span-3">
+          <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Username *</label>
+          <input name="username" id="cm-username" type="text" required placeholder="e.g. member2" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+        </div>
+        <div class="lg:col-span-2">
+          <button type="submit" class="w-full px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors">+ Add Member</button>
+        </div>
+      </div>
+
+      <div id="cm-lookup-status" class="hidden text-[11px] font-medium px-3 py-1.5 rounded-lg border"></div>
+
+      <div id="cm-extra-fields" class="hidden pt-3 border-t border-slate-200/70 dark:border-white/[0.06] space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Date of Birth</label>
+            <input name="date_of_birth" id="cm-dob" placeholder="e.g. Jun 8, 2003" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Gender</label>
+            <select name="gender" id="cm-gender" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500">
+              <option value="">—</option>
+              <option value="Male">Male</option>
+              <option value="Female">Female</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Blood Group</label>
+            <input name="blood_group" id="cm-blood-group" placeholder="e.g. O+" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Mobile</label>
+            <input name="mobile" id="cm-mobile" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Phone</label>
+            <input name="phone" id="cm-phone" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">E-mail</label>
+            <input name="email" id="cm-email" type="email" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+          <div class="lg:col-span-2">
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Permanent Address</label>
+            <input name="permanent_address" id="cm-permanent-address" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+          <div class="lg:col-span-2">
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Present Address</label>
+            <input name="present_address" id="cm-present-address" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Account Number</label>
+            <input name="account_number" id="cm-account-number" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">License Number</label>
+            <input name="license_number" id="cm-license-number" placeholder="e.g. A146752" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">License Categories (comma-separated)</label>
+            <input name="license_categories" id="cm-license-categories" placeholder="e.g. A0, A1, C1, C3, C4" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+        </div>
+      </div>
     </form>
 
     <div class="space-y-3 ops-reveal" style="--delay: 110ms;">
@@ -37,7 +124,7 @@
               <span>{{ m.name }}</span>
               <span class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-white/[0.08]">{{ 'Super Admin' if m.is_super_admin else 'Member' }}</span>
             </div>
-            <div class="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">@{{ m.username }}</div>
+            <div class="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">@{{ m.username }}{% if m.id_card %} · {{ m.id_card }}{% endif %}</div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button type="button"
@@ -45,9 +132,6 @@
               data-action="{{ url_for('admin_edit_member', user_id=m.id) }}"
               data-name="{{ m.name }}"
               data-username="{{ m.username }}"
-              data-role-title="{{ m.role_title or '' }}"
-              data-badge-number="{{ m.badge_number or '' }}"
-              data-department="{{ m.department or '' }}"
               data-dob="{{ m.date_of_birth or '' }}"
               data-gender="{{ m.gender or '' }}"
               data-blood-group="{{ m.blood_group or '' }}"
@@ -57,7 +141,9 @@
               data-mobile="{{ m.mobile or '' }}"
               data-phone="{{ m.phone or '' }}"
               data-id-card="{{ m.id_card or '' }}"
-              data-passport="{{ m.passport or '' }}"
+              data-account-number="{{ m.account_number or '' }}"
+              data-license-number="{{ m.license_number or '' }}"
+              data-license-categories="{{ m.license_categories or '' }}"
               class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white transition-colors inline-flex items-center gap-1.5">
               <i data-lucide="pencil" class="w-3 h-3"></i>
               <span>Edit Profile</span>
@@ -93,6 +179,14 @@
 
         <form id="edit-member-form" method="post" class="space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="sm:col-span-2">
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">ID Card</label>
+              <div class="flex gap-2">
+                <input name="id_card" id="em-id-card" placeholder="e.g. A331867" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+                <button type="button" id="em-lookup-btn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/[0.1] border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 transition-colors shrink-0">Lookup ID</button>
+              </div>
+              <div id="em-lookup-status" class="hidden mt-1.5 text-[11px] font-medium px-3 py-1.5 rounded-lg border"></div>
+            </div>
             <div>
               <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Full Name *</label>
               <input name="name" id="em-name" required class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
@@ -100,18 +194,6 @@
             <div>
               <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Username *</label>
               <input name="username" id="em-username" required class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
-            </div>
-            <div>
-              <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Role / Title</label>
-              <input name="role_title" id="em-role-title" placeholder="e.g. Investigator" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
-            </div>
-            <div>
-              <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Badge / Service No.</label>
-              <input name="badge_number" id="em-badge-number" placeholder="e.g. 7289" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
-            </div>
-            <div class="sm:col-span-2">
-              <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Department / Unit</label>
-              <input name="department" id="em-department" placeholder="e.g. Traffic Investigations - Male" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
             </div>
           </div>
 
@@ -161,12 +243,16 @@
                 <input name="phone" id="em-phone" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
               </div>
               <div>
-                <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">ID Card</label>
-                <input name="id_card" id="em-id-card" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+                <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Account Number</label>
+                <input name="account_number" id="em-account-number" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
               </div>
               <div>
-                <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Passport</label>
-                <input name="passport" id="em-passport" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+                <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">License Number</label>
+                <input name="license_number" id="em-license-number" placeholder="e.g. A146752" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">License Categories (comma-separated)</label>
+                <input name="license_categories" id="em-license-categories" placeholder="e.g. A0, A1, C1, C3, C4" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
               </div>
             </div>
           </div>
@@ -181,11 +267,101 @@
 
     <script>
       (function() {
+        function setStatus(el, msg, kind) {
+          if (!el) return;
+          el.classList.remove('hidden', 'bg-emerald-500/10', 'text-emerald-700', 'dark:text-emerald-300', 'border-emerald-500/25', 'bg-amber-500/10', 'text-amber-700', 'dark:text-amber-300', 'border-amber-500/25', 'bg-rose-500/10', 'text-rose-700', 'dark:text-rose-300', 'border-rose-500/25');
+          if (kind === 'found') {
+            el.classList.add('bg-emerald-500/10', 'text-emerald-700', 'dark:text-emerald-300', 'border-emerald-500/25');
+          } else if (kind === 'missing') {
+            el.classList.add('bg-amber-500/10', 'text-amber-700', 'dark:text-amber-300', 'border-amber-500/25');
+          } else {
+            el.classList.add('bg-rose-500/10', 'text-rose-700', 'dark:text-rose-300', 'border-rose-500/25');
+          }
+          el.textContent = msg;
+        }
+
+        function setGender(selectEl, val) {
+          if (!selectEl || !val) return;
+          const lower = val.trim().toLowerCase();
+          if (lower === 'male' || lower === 'm') selectEl.value = 'Male';
+          else if (lower === 'female' || lower === 'f') selectEl.value = 'Female';
+        }
+
+        async function lookupByIdCard(inputEl, statusEl, fieldMap, extraPanel) {
+          const val = (inputEl.value || '').trim();
+          if (!val) return;
+          try {
+            const res = await fetch('/api/admin/person-by-id-card?id_card=' + encodeURIComponent(val));
+            if (!res.ok) throw new Error('Lookup failed');
+            const data = await res.json();
+            if (data.found && data.person) {
+              const p = data.person;
+              if (p.id_card) inputEl.value = p.id_card;
+              if (fieldMap.name && p.name) fieldMap.name.value = p.name;
+              if (fieldMap.dob && p.date_of_birth) fieldMap.dob.value = p.date_of_birth;
+              if (fieldMap.gender && p.gender) setGender(fieldMap.gender, p.gender);
+              if (fieldMap.permanent_address && p.permanent_address) fieldMap.permanent_address.value = p.permanent_address;
+              if (fieldMap.mobile && p.mobile) fieldMap.mobile.value = p.mobile;
+              setStatus(statusEl, 'Found ' + p.name + ' (' + p.code + ') — details auto-filled from database.', 'found');
+              if (extraPanel) extraPanel.classList.remove('hidden');
+            } else {
+              setStatus(statusEl, 'ID Card not in database yet — fill in the details and a new profile will be created automatically.', 'missing');
+              if (extraPanel) extraPanel.classList.remove('hidden');
+            }
+          } catch (err) {
+            setStatus(statusEl, 'Could not look up ID Card right now.', 'error');
+          }
+        }
+
+        // Create member form wiring
+        const cmExtra = document.getElementById('cm-extra-fields');
+        const cmToggle = document.getElementById('cm-toggle-details');
+        const cmId = document.getElementById('cm-id-card');
+        const cmLookupBtn = document.getElementById('cm-lookup-btn');
+        const cmStatus = document.getElementById('cm-lookup-status');
+        if (cmToggle && cmExtra) {
+          cmToggle.addEventListener('click', () => {
+            const hidden = cmExtra.classList.toggle('hidden');
+            cmToggle.textContent = hidden ? '+ More Details' : '− Hide Details';
+          });
+        }
+        const cmFields = {
+          name: document.getElementById('cm-name'),
+          dob: document.getElementById('cm-dob'),
+          gender: document.getElementById('cm-gender'),
+          permanent_address: document.getElementById('cm-permanent-address'),
+          mobile: document.getElementById('cm-mobile')
+        };
+        if (cmLookupBtn && cmId) {
+          cmLookupBtn.addEventListener('click', () => lookupByIdCard(cmId, cmStatus, cmFields, cmExtra));
+          cmId.addEventListener('blur', () => {
+            if ((cmId.value || '').trim().length >= 4 && !(cmFields.name.value || '').trim()) {
+              lookupByIdCard(cmId, cmStatus, cmFields, cmExtra);
+            }
+          });
+        }
+
+        // Edit modal wiring
         const modal = document.getElementById('edit-member-modal');
         const form = document.getElementById('edit-member-form');
         const closeBtn = document.getElementById('edit-modal-close');
         const cancelBtn = document.getElementById('edit-modal-cancel');
+        const emId = document.getElementById('em-id-card');
+        const emLookupBtn = document.getElementById('em-lookup-btn');
+        const emStatus = document.getElementById('em-lookup-status');
         if (!modal || !form) return;
+
+        const emFields = {
+          name: document.getElementById('em-name'),
+          dob: document.getElementById('em-dob'),
+          gender: document.getElementById('em-gender'),
+          permanent_address: document.getElementById('em-permanent-address'),
+          mobile: document.getElementById('em-mobile')
+        };
+
+        if (emLookupBtn && emId) {
+          emLookupBtn.addEventListener('click', () => lookupByIdCard(emId, emStatus, emFields, null));
+        }
 
         function close() { modal.classList.add('hidden'); }
         if (closeBtn) closeBtn.addEventListener('click', close);
@@ -198,11 +374,9 @@
         document.querySelectorAll('[data-edit-member]').forEach(btn => {
           btn.addEventListener('click', () => {
             form.action = btn.dataset.action || '';
+            if (emStatus) emStatus.classList.add('hidden');
             document.getElementById('em-name').value = btn.dataset.name || '';
             document.getElementById('em-username').value = btn.dataset.username || '';
-            document.getElementById('em-role-title').value = btn.dataset.roleTitle || '';
-            document.getElementById('em-badge-number').value = btn.dataset.badgeNumber || '';
-            document.getElementById('em-department').value = btn.dataset.department || '';
             document.getElementById('em-dob').value = btn.dataset.dob || '';
             document.getElementById('em-gender').value = btn.dataset.gender || '';
             document.getElementById('em-blood-group').value = btn.dataset.bloodGroup || '';
@@ -212,7 +386,9 @@
             document.getElementById('em-mobile').value = btn.dataset.mobile || '';
             document.getElementById('em-phone').value = btn.dataset.phone || '';
             document.getElementById('em-id-card').value = btn.dataset.idCard || '';
-            document.getElementById('em-passport').value = btn.dataset.passport || '';
+            document.getElementById('em-account-number').value = btn.dataset.accountNumber || '';
+            document.getElementById('em-license-number').value = btn.dataset.licenseNumber || '';
+            document.getElementById('em-license-categories').value = btn.dataset.licenseCategories || '';
             modal.classList.remove('hidden');
           });
         });

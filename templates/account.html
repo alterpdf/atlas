@@ -3,6 +3,15 @@
 {% block content %}
 {% set p = profile_user %}
 {% set initials = ((p.name.split()[0][:1] if p.name else 'U') ~ (p.name.split()[1][:1] if p.name and p.name.split()|length > 1 else '')) | upper %}
+{% set license_cats = [] %}
+{% if p.license_categories %}
+  {% for raw_cat in p.license_categories.split(',') %}
+    {% set c = raw_cat.strip() %}
+    {% if c %}
+      {% set _ = license_cats.append(c) %}
+    {% endif %}
+  {% endfor %}
+{% endif %}
 {% set active_perms = [] %}
 {% if p.is_super_admin %}
   {% set _ = active_perms.append(('Super Admin', 'shield-check')) %}
@@ -23,33 +32,21 @@
   {% set _ = active_perms.append(('Export Data', 'download')) %}
 {% endif %}
 
-<div class="space-y-4 max-w-6xl">
+<div class="w-full max-w-[1600px] mx-auto space-y-5">
   <!-- Profile Header Card -->
-  <div class="glass rounded-2xl p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 ops-reveal" style="--delay: 0ms;">
-    <div class="flex items-center gap-4 min-w-0">
-      <div class="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl bg-gradient-to-br from-sky-500 to-cyan-600 text-white text-xl sm:text-2xl font-extrabold flex items-center justify-center shrink-0 shadow-lg shadow-sky-500/25">
+  <div class="glass rounded-2xl p-5 sm:p-6 lg:p-7 flex flex-wrap items-center justify-between gap-4 ops-reveal" style="--delay: 0ms;">
+    <div class="flex items-center gap-4 sm:gap-5 min-w-0">
+      <div class="w-16 h-16 sm:w-[76px] sm:h-[76px] rounded-2xl bg-gradient-to-br from-sky-500 to-cyan-600 text-white text-xl sm:text-2xl font-extrabold flex items-center justify-center shrink-0 shadow-lg shadow-sky-500/25">
         {{ initials }}
       </div>
       <div class="min-w-0">
-        <div class="flex flex-wrap items-center gap-2.5">
-          <h1 class="text-lg sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white truncate">{{ p.name or '-' }}</h1>
-          {% if p.badge_number %}
-          <span class="px-2.5 py-0.5 rounded-full text-xs font-bold font-mono bg-slate-200/90 dark:bg-white/[0.12] text-slate-800 dark:text-slate-100 border border-slate-300/60 dark:border-white/[0.1]">
-            {{ p.badge_number }}
-          </span>
-          {% endif %}
-        </div>
-        <div class="text-sm font-medium text-slate-600 dark:text-slate-300 mt-0.5 truncate">
-          {{ p.role_title or ('Super Admin' if p.is_super_admin else 'Member') }}
-        </div>
-        {% if p.department %}
-        <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">{{ p.department }}</div>
-        {% endif %}
+        <h1 class="text-lg sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white truncate">{{ p.name or '-' }}</h1>
+        <div class="text-xs sm:text-sm font-mono text-slate-500 dark:text-slate-400 mt-0.5 truncate">@{{ p.username or '-' }}</div>
       </div>
     </div>
 
     <div class="flex items-center gap-2 shrink-0">
-      <a href="{{ url_for('change_password') }}" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition-colors inline-flex items-center gap-1.5 shadow-sm shadow-sky-600/25">
+      <a href="{{ url_for('change_password') }}" class="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition-colors inline-flex items-center gap-1.5 shadow-sm shadow-sky-600/25">
         <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
         <span>Change Password</span>
       </a>
@@ -57,54 +54,50 @@
   </div>
 
   <!-- Info Cards Grid -->
-  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
     <!-- Personal Information -->
-    <div class="glass rounded-2xl p-5 sm:p-6 space-y-5 ops-reveal" style="--delay: 60ms;">
+    <div class="glass rounded-2xl p-5 sm:p-6 lg:p-7 space-y-6 flex flex-col ops-reveal" style="--delay: 60ms;">
       <div class="flex items-center gap-2.5">
         <i data-lucide="user" class="w-4 h-4 text-slate-500 dark:text-slate-400"></i>
         <h2 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Personal Information</h2>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5 flex-1 content-start">
         <div>
           <div class="text-xs text-slate-500 dark:text-slate-400">Full Name</div>
-          <div class="text-sm font-semibold text-slate-900 dark:text-white mt-0.5 break-words">{{ p.name or '-' }}</div>
+          <div class="text-sm font-semibold text-slate-900 dark:text-white mt-1 break-words">{{ p.name or '-' }}</div>
         </div>
         <div>
           <div class="text-xs text-slate-500 dark:text-slate-400">Username</div>
-          <div class="text-sm font-semibold font-mono text-slate-900 dark:text-white mt-0.5 break-all">{{ p.username or '-' }}</div>
+          <div class="text-sm font-semibold font-mono text-slate-900 dark:text-white mt-1 break-all">{{ p.username or '-' }}</div>
         </div>
         <div>
           <div class="text-xs text-slate-500 dark:text-slate-400">Date of Birth</div>
-          <div class="text-sm font-semibold text-slate-900 dark:text-white mt-0.5">{{ p.date_of_birth or '-' }}</div>
+          <div class="text-sm font-semibold text-slate-900 dark:text-white mt-1">{{ p.date_of_birth or '-' }}</div>
         </div>
         <div>
           <div class="text-xs text-slate-500 dark:text-slate-400">Gender</div>
-          <div class="text-sm font-semibold text-slate-900 dark:text-white mt-0.5">{{ p.gender or '-' }}</div>
+          <div class="text-sm font-semibold text-slate-900 dark:text-white mt-1">{{ p.gender or '-' }}</div>
         </div>
-        <div>
+        <div class="sm:col-span-2">
           <div class="text-xs text-slate-500 dark:text-slate-400">Blood Group</div>
-          <div class="text-sm font-semibold text-slate-900 dark:text-white mt-0.5">{{ p.blood_group or '-' }}</div>
-        </div>
-        <div>
-          <div class="text-xs text-slate-500 dark:text-slate-400">Department</div>
-          <div class="text-sm font-semibold text-slate-900 dark:text-white mt-0.5 break-words">{{ p.department or '-' }}</div>
+          <div class="text-sm font-semibold text-slate-900 dark:text-white mt-1">{{ p.blood_group or '-' }}</div>
         </div>
         <div class="sm:col-span-2">
           <div class="text-xs text-slate-500 dark:text-slate-400">Permanent Address</div>
-          <div class="text-sm font-semibold text-slate-900 dark:text-white mt-0.5 break-words">{{ p.permanent_address or '-' }}</div>
+          <div class="text-sm font-semibold text-slate-900 dark:text-white mt-1 break-words">{{ p.permanent_address or '-' }}</div>
         </div>
         <div class="sm:col-span-2">
           <div class="text-xs text-slate-500 dark:text-slate-400">Present Address</div>
-          <div class="text-sm font-semibold text-slate-900 dark:text-white mt-0.5 break-words">{{ p.present_address or '-' }}</div>
+          <div class="text-sm font-semibold text-slate-900 dark:text-white mt-1 break-words">{{ p.present_address or '-' }}</div>
         </div>
       </div>
     </div>
 
-    <!-- Right Column: Contact Information + Documents & IDs -->
-    <div class="space-y-4 flex flex-col">
+    <!-- Right Column: Contact Information + Documents & IDs + Access & Permissions -->
+    <div class="flex flex-col gap-5">
       <!-- Contact Information -->
-      <div class="glass rounded-2xl p-5 sm:p-6 space-y-4 ops-reveal" style="--delay: 100ms;">
+      <div class="glass rounded-2xl p-5 sm:p-6 lg:p-7 space-y-4 ops-reveal" style="--delay: 100ms;">
         <div class="flex items-center gap-2.5">
           <i data-lucide="mail" class="w-4 h-4 text-slate-500 dark:text-slate-400"></i>
           <h2 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Contact Information</h2>
@@ -136,7 +129,7 @@
       </div>
 
       <!-- Documents & IDs -->
-      <div class="glass rounded-2xl p-5 sm:p-6 space-y-4 ops-reveal" style="--delay: 140ms;">
+      <div class="glass rounded-2xl p-5 sm:p-6 lg:p-7 space-y-4 ops-reveal" style="--delay: 140ms;">
         <div class="flex items-center gap-2.5">
           <i data-lucide="file-text" class="w-4 h-4 text-slate-500 dark:text-slate-400"></i>
           <h2 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Documents &amp; IDs</h2>
@@ -152,17 +145,35 @@
           </div>
           <div class="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4">
             <span class="inline-flex items-center gap-2.5 text-xs sm:text-sm text-slate-500 dark:text-slate-400 shrink-0">
-              <i data-lucide="book-open" class="w-3.5 h-3.5"></i>
-              Passport
+              <i data-lucide="landmark" class="w-3.5 h-3.5"></i>
+              Account Number
             </span>
-            <span class="text-xs sm:text-sm font-medium font-mono text-slate-900 dark:text-white text-right">{{ p.passport or '-' }}</span>
+            <span class="text-xs sm:text-sm font-medium font-mono text-slate-900 dark:text-white text-right">{{ p.account_number or '-' }}</span>
+          </div>
+          <div class="py-3 first:pt-0 last:pb-0 space-y-2.5">
+            <div class="flex items-center justify-between gap-4">
+              <span class="inline-flex items-center gap-2.5 text-xs sm:text-sm text-slate-500 dark:text-slate-400 shrink-0">
+                <i data-lucide="car" class="w-3.5 h-3.5"></i>
+                Driving License
+              </span>
+              <span class="text-xs sm:text-sm font-medium font-mono text-slate-900 dark:text-white text-right">{{ p.license_number or '-' }}</span>
+            </div>
+            {% if license_cats %}
+            <div class="flex flex-wrap justify-end gap-1.5">
+              {% for cat in license_cats %}
+              <span class="px-2 py-0.5 rounded-md text-[11px] font-bold font-mono bg-slate-200/80 dark:bg-white/[0.1] text-slate-800 dark:text-slate-100 border border-slate-300/60 dark:border-white/[0.1]">
+                {{ cat }}
+              </span>
+              {% endfor %}
+            </div>
+            {% endif %}
           </div>
         </div>
       </div>
 
       <!-- Access & Permissions (active permissions only) -->
       {% if active_perms %}
-      <div class="glass rounded-2xl p-5 sm:p-6 space-y-3.5 ops-reveal" style="--delay: 180ms;">
+      <div class="glass rounded-2xl p-5 sm:p-6 lg:p-7 space-y-3.5 flex-1 ops-reveal" style="--delay: 180ms;">
         <div class="flex items-center gap-2.5">
           <i data-lucide="shield" class="w-4 h-4 text-slate-500 dark:text-slate-400"></i>
           <h2 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Access &amp; Permissions</h2>

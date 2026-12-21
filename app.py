@@ -94,6 +94,9 @@ class User(Base):
     id_card = Column(String(60), default="", nullable=False)
     passport = Column(String(60), default="", nullable=False)
     department = Column(String(160), default="", nullable=False)
+    account_number = Column(String(60), default="", nullable=False)
+    license_number = Column(String(60), default="", nullable=False)
+    license_categories = Column(String(120), default="", nullable=False)
     created_at = Column(DateTime, default=utcnow)
     last_login_at = Column(DateTime, nullable=True)
 
@@ -270,6 +273,9 @@ def run_light_migrations():
                 ("id_card", "VARCHAR(60) DEFAULT ''"),
                 ("passport", "VARCHAR(60) DEFAULT ''"),
                 ("department", "VARCHAR(160) DEFAULT ''"),
+                ("account_number", "VARCHAR(60) DEFAULT ''"),
+                ("license_number", "VARCHAR(60) DEFAULT ''"),
+                ("license_categories", "VARCHAR(120) DEFAULT ''"),
             ]
             for col, coltype in user_add_cols:
                 if col not in ucols:
@@ -1821,19 +1827,117 @@ def admin():
     return render_template("admin.html", tab=tab, af=af, members=members, devices=devices, logs=logs)
 
 
+def find_person_by_id_card(db, id_card):
+    cleaned = (id_card or "").strip()
+    if not cleaned:
+        return None
+    return db.query(Person).filter(func.upper(Person.id_card) == cleaned.upper()).first()
+
+
+def person_to_profile_dict(db, person):
+    perm_addr = (person.address or "").strip()
+    if not perm_addr:
+        parts = [p.strip() for p in [person.house_name, person.island, person.atoll] if p and p.strip()]
+        perm_addr = ", ".join(parts)
+    mobile = (person.phone or "").strip()
+    if not mobile:
+        primary_phone = (
+            db.query(PersonPhone)
+            .filter_by(person_id=person.id)
+            .order_by(PersonPhone.is_primary.desc(), PersonPhone.id.asc())
+            .first()
+        )
+        if primary_phone:
+            mobile = (primary_phone.phone_number or "").strip()
+    return {
+        "id": person.id,
+        "code": person.code,
+        "name": (person.name or "").strip(),
+        "date_of_birth": (person.birthdate or "").strip(),
+        "gender": (person.sex or "").strip(),
+        "permanent_address": perm_addr,
+        "mobile": mobile,
+        "id_card": (person.id_card or "").strip(),
+    }
+
+
+def sync_user_to_person(db, user):
+    """Ensure a Person record exists for user.id_card and sync provided fields."""
+    id_card = (user.id_card or "").strip()
+    if not id_card:
+        return None
+    person = find_person_by_id_card(db, id_card)
+    if person:
+        changed = False
+        if user.name and not (person.name or "").strip():
+            person.name = user.name
+            changed = True
+        if user.date_of_birth and user.date_of_birth != (person.birthdate or "").strip():
+            person.birthdate = user.date_of_birth
+            changed = True
+        if user.gender and user.gender != (person.sex or "").strip():
+            person.sex = user.gender
+            changed = True
+        if user.permanent_address and user.permanent_address != (person.address or "").strip():
+            person.address = user.permanent_address
+            changed = True
+        if user.mobile and not (person.phone or "").strip():
+            person.phone = user.mobile
+            changed = True
+        return "updated" if changed else "matched"
+
+    next_num = fast_people_count(db) + 1001
+    code = f"P-{next_num}"
+    while db.query(Person).filter_by(code=code).first():
+        next_num += 1
+        code = f"P-{next_num}"
+    person = Person(
+        code=code,
+        name=user.name or id_card,
+        id_card=id_card,
+        birthdate=user.date_of_birth or "",
+        sex=user.gender or "",
+        address=user.permanent_address or "",
+        phone=user.mobile or "",
+        tag="Active",
+        status="verified",
+    )
+    db.add(person)
+    return "created"
+
+
+@app.route("/api/admin/person-by-id-card")
+@login_required
+@super_admin_required
+def api_admin_person_by_id_card():
+    db = get_db()
+    id_card = request.args.get("id_card", "").strip()
+    if not id_card:
+        return jsonify({"found": False})
+    person = find_person_by_id_card(db, id_card)
+    if not person:
+        return jsonify({"found": False})
+    return jsonify({"found": True, "person": person_to_profile_dict(db, person)})
+
+
 @app.route("/admin/members/create", methods=["POST"])
 @login_required
 @super_admin_required
 def admin_create_member():
     db = get_db()
-    name = request.form.get("name", "").strip()
-    username = request.form.get("username", "").strip().lower()
+    id_card = request.form.get("id_card", "").strip()[:60]
+    person = find_person_by_id_card(db, id_card) if id_card else None
+    pdata = person_to_profile_dict(db, person) if person else {}
+
+    name = request.form.get("name", "").strip()[:120] or pdata.get("name", "")
+    username = request.form.get("username", "").strip().lower()[:120]
     if not name or not username:
-        flash("Name and username are required.", "warn")
+        flash("Full name and username are required (or enter an existing ID Card number).", "warn")
         return redirect(url_for("admin", tab="members"))
     if db.query(User).filter_by(username=username).first():
         flash("A member with that username already exists.", "warn")
         return redirect(url_for("admin", tab="members"))
+
     temp_pw = generate_temp_password()
     m = User(
         name=name,
@@ -1843,11 +1947,33 @@ def admin_create_member():
         must_change_password=True,
         can_search=True,
         can_graph=True,
+        id_card=id_card or pdata.get("id_card", ""),
+        date_of_birth=request.form.get("date_of_birth", "").strip()[:40] or pdata.get("date_of_birth", ""),
+        gender=request.form.get("gender", "").strip()[:30] or pdata.get("gender", ""),
+        blood_group=request.form.get("blood_group", "").strip()[:16],
+        permanent_address=request.form.get("permanent_address", "").strip() or pdata.get("permanent_address", ""),
+        present_address=request.form.get("present_address", "").strip(),
+        email=request.form.get("email", "").strip()[:160],
+        mobile=request.form.get("mobile", "").strip()[:60] or pdata.get("mobile", ""),
+        phone=request.form.get("phone", "").strip()[:60],
+        account_number=request.form.get("account_number", "").strip()[:60],
+        license_number=request.form.get("license_number", "").strip()[:60],
+        license_categories=request.form.get("license_categories", "").strip()[:120],
     )
     db.add(m)
+    sync_status = sync_user_to_person(db, m)
     db.commit()
+
+    sync_note = ""
+    if sync_status == "created":
+        sync_note = " New profile created in People database."
+    elif sync_status == "updated":
+        sync_note = " Linked People profile updated."
+    elif sync_status == "matched":
+        sync_note = " Auto-filled from existing People profile."
+
     log_audit(db, "admin", f"Created member account {name} ({username})")
-    flash(f"Created {name}! Temporary password (share privately): {temp_pw}", "success")
+    flash(f"Created {name}! Temporary password (share privately): {temp_pw}.{sync_note}", "success")
     return redirect(url_for("admin", tab="members"))
 
 
@@ -1873,8 +1999,7 @@ def admin_edit_member(user_id):
 
     m.name = new_name
     m.username = new_username
-    m.role_title = request.form.get("role_title", "").strip()[:120]
-    m.badge_number = request.form.get("badge_number", "").strip()[:40]
+    m.id_card = request.form.get("id_card", "").strip()[:60]
     m.date_of_birth = request.form.get("date_of_birth", "").strip()[:40]
     m.gender = request.form.get("gender", "").strip()[:30]
     m.blood_group = request.form.get("blood_group", "").strip()[:16]
@@ -1883,16 +2008,24 @@ def admin_edit_member(user_id):
     m.email = request.form.get("email", "").strip()[:160]
     m.mobile = request.form.get("mobile", "").strip()[:60]
     m.phone = request.form.get("phone", "").strip()[:60]
-    m.id_card = request.form.get("id_card", "").strip()[:60]
-    m.passport = request.form.get("passport", "").strip()[:60]
-    m.department = request.form.get("department", "").strip()[:160]
+    m.account_number = request.form.get("account_number", "").strip()[:60]
+    m.license_number = request.form.get("license_number", "").strip()[:60]
+    m.license_categories = request.form.get("license_categories", "").strip()[:120]
+
+    sync_status = sync_user_to_person(db, m)
     db.commit()
 
     if session.get("user_id") == m.id:
         session["user_name"] = m.name
 
+    sync_note = ""
+    if sync_status == "created":
+        sync_note = " New profile created in People database."
+    elif sync_status == "updated":
+        sync_note = " Linked People profile updated."
+
     log_audit(db, "admin", f"Updated profile details for {m.name} (@{m.username})")
-    flash(f"Updated profile for {m.name}.", "success")
+    flash(f"Updated profile for {m.name}.{sync_note}", "success")
     return redirect(url_for("admin", tab="members"))
 
 
@@ -1900,18 +2033,15 @@ def admin_edit_member(user_id):
 @login_required
 @super_admin_required
 def admin_toggle_perm(user_id, perm):
-    allowed = {"can_search", "can_edit", "can_link", "can_graph", "can_export"}
-    if perm not in allowed:
+    if perm not in {"can_search", "can_edit", "can_link", "can_graph", "can_export"}:
         abort(400)
     db = get_db()
     m = db.get(User, user_id)
     if not m or m.is_super_admin:
-        return redirect(url_for("admin", tab="members"))
-    new_val = not getattr(m, perm)
-    setattr(m, perm, new_val)
+        abort(404)
+    setattr(m, perm, not getattr(m, perm))
     db.commit()
-    log_audit(db, "admin", f"Set {perm}={new_val} for {m.name}")
-    flash(f"Updated permission for {m.name}.", "success")
+    log_audit(db, "admin", f"Toggled {perm} to {getattr(m, perm)} for {m.name}")
     return redirect(url_for("admin", tab="members"))
 
 
