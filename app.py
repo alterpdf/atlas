@@ -24,6 +24,7 @@ from sqlalchemy import (
     String,
     Text,
     create_engine,
+    func,
     or_,
 )
 from sqlalchemy.orm import declarative_base, relationship, scoped_session, sessionmaker
