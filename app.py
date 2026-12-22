@@ -98,6 +98,12 @@ class User(Base):
     account_number = Column(String(60), default="", nullable=False)
     license_number = Column(String(60), default="", nullable=False)
     license_categories = Column(String(120), default="", nullable=False)
+    show_stat_collection = Column(Boolean, default=True, nullable=False)
+    show_stat_sanitized = Column(Boolean, default=True, nullable=False)
+    show_stat_pending = Column(Boolean, default=True, nullable=False)
+    stat_collection = Column(Integer, default=0, nullable=False)
+    stat_sanitized = Column(Integer, default=0, nullable=False)
+    stat_pending = Column(Integer, default=0, nullable=False)
     created_at = Column(DateTime, default=utcnow)
     last_login_at = Column(DateTime, nullable=True)
 
@@ -287,6 +293,12 @@ def run_light_migrations():
                 ("account_number", "VARCHAR(60) DEFAULT ''"),
                 ("license_number", "VARCHAR(60) DEFAULT ''"),
                 ("license_categories", "VARCHAR(120) DEFAULT ''"),
+                ("show_stat_collection", "BOOLEAN DEFAULT TRUE"),
+                ("show_stat_sanitized", "BOOLEAN DEFAULT TRUE"),
+                ("show_stat_pending", "BOOLEAN DEFAULT TRUE"),
+                ("stat_collection", "INTEGER DEFAULT 0"),
+                ("stat_sanitized", "INTEGER DEFAULT 0"),
+                ("stat_pending", "INTEGER DEFAULT 0"),
             ]
             for col, coltype in user_add_cols:
                 if col not in ucols:
@@ -2019,6 +2031,19 @@ def admin_edit_member(user_id):
     m.account_number = request.form.get("account_number", "").strip()[:60]
     m.license_number = request.form.get("license_number", "").strip()[:60]
     m.license_categories = request.form.get("license_categories", "").strip()[:120]
+    m.show_stat_collection = request.form.get("show_stat_collection") == "1"
+    m.show_stat_sanitized = request.form.get("show_stat_sanitized") == "1"
+    m.show_stat_pending = request.form.get("show_stat_pending") == "1"
+
+    def _parse_int(val):
+        try:
+            return max(0, int((val or "").strip()))
+        except ValueError:
+            return 0
+
+    m.stat_collection = _parse_int(request.form.get("stat_collection"))
+    m.stat_sanitized = _parse_int(request.form.get("stat_sanitized"))
+    m.stat_pending = _parse_int(request.form.get("stat_pending"))
 
     sync_status = sync_user_to_person(db, m)
     db.commit()

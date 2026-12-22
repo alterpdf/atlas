@@ -53,6 +53,34 @@
     </div>
   </div>
 
+  <!-- Profile Stat Cards (Collection / Sanitized / Pending) -->
+  {% set visible_stats = [] %}
+  {% if p.show_stat_collection %}
+    {% set _ = visible_stats.append(('Collection', p.stat_collection or 0, 'layers', 'bg-sky-500/15 border-sky-500/25 text-sky-600 dark:text-sky-400')) %}
+  {% endif %}
+  {% if p.show_stat_sanitized %}
+    {% set _ = visible_stats.append(('Sanitized', p.stat_sanitized or 0, 'check-circle-2', 'bg-emerald-500/15 border-emerald-500/25 text-emerald-600 dark:text-emerald-400')) %}
+  {% endif %}
+  {% if p.show_stat_pending %}
+    {% set _ = visible_stats.append(('Pending', p.stat_pending or 0, 'clock', 'bg-amber-500/15 border-amber-500/25 text-amber-600 dark:text-amber-400')) %}
+  {% endif %}
+  {% if visible_stats %}
+  {% set stat_cols = 'grid-cols-1' if visible_stats|length == 1 else ('grid-cols-1 sm:grid-cols-2' if visible_stats|length == 2 else 'grid-cols-1 sm:grid-cols-3') %}
+  <div class="grid {{ stat_cols }} gap-5 ops-reveal" style="--delay: 40ms;">
+    {% for label, value, icon, icon_cls in visible_stats %}
+    <div class="glass rounded-2xl p-5 sm:p-6 flex items-center justify-between gap-4">
+      <div class="min-w-0">
+        <div class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{{ label }}</div>
+        <div class="text-2xl sm:text-3xl font-extrabold font-mono text-slate-900 dark:text-white mt-1.5 leading-none">{{ '{:,}'.format(value) }}</div>
+      </div>
+      <div class="w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 {{ icon_cls }}">
+        <i data-lucide="{{ icon }}" class="w-5 h-5"></i>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
   <!-- Info Cards Grid -->
   <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
     <!-- Personal Information -->
