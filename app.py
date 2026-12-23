@@ -2118,52 +2118,72 @@ def admin_device_action(device_id, action):
 @login_required
 @super_admin_required
 def api_admin_phone_import_match():
-    db = get_db()
-    payload = request.get_json(silent=True) or {}
-    rows = payload.get("rows") or []
-    results = []
+    try:
+        db = get_db()
+        payload = request.get_json(silent=True) or {}
+        rows = payload.get("rows") or []
 
-    for r in rows[:200]:
-        name = str(r.get("name", "")).strip()
-        phone = str(r.get("phone", "")).strip()
-        if not name or not phone:
-            continue
+        clean_rows = []
+        unique_names = set()
+        for r in rows[:200]:
+            name = str(r.get("name", "")).strip()
+            phone = str(r.get("phone", "")).strip()
+            if not name or not phone:
+                continue
+            clean_rows.append((name, phone))
+            unique_names.add(name.lower())
 
-        matches = (
+        if not clean_rows:
+            return jsonify({"results": []})
+
+        # Single bulk query for all names in the batch (avoids N+1 timeouts on 270k+ rows)
+        all_matches = (
             db.query(Person)
-            .filter(func.lower(func.trim(Person.name)) == name.lower())
-            .limit(10)
+            .filter(func.lower(func.trim(Person.name)).in_(list(unique_names)))
             .all()
         )
-        match_list = []
-        for p in matches:
-            addr = (p.address or "").strip()
-            if not addr:
-                parts = [x.strip() for x in [p.house_name, p.island, p.atoll] if x and x.strip()]
-                addr = ", ".join(parts)
-            existing_phones = {
-                (ph.phone_number or "").strip()
-                for ph in db.query(PersonPhone).filter_by(person_id=p.id).all()
-            }
-            if (p.phone or "").strip():
-                existing_phones.add((p.phone or "").strip())
-            match_list.append({
-                "id": p.id,
-                "code": p.code,
-                "name": p.name,
-                "id_card": p.id_card or "",
-                "address": addr,
-                "phone": p.phone or "",
-                "already_has_phone": phone in existing_phones,
-            })
+        by_name = {}
+        matched_ids = []
+        for p in all_matches:
+            key = (p.name or "").strip().lower()
+            bucket = by_name.setdefault(key, [])
+            if len(bucket) < 10:
+                bucket.append(p)
+                matched_ids.append(p.id)
 
-        results.append({
-            "name": name,
-            "phone": phone,
-            "matches": match_list,
-        })
+        # Single bulk query for existing phones on all matched people
+        phones_by_person = {}
+        if matched_ids:
+            for ph in db.query(PersonPhone).filter(PersonPhone.person_id.in_(matched_ids)).all():
+                phones_by_person.setdefault(ph.person_id, set()).add((ph.phone_number or "").strip())
 
-    return jsonify({"results": results})
+        results = []
+        for name, phone in clean_rows:
+            match_list = []
+            for p in by_name.get(name.lower(), []):
+                addr = (p.address or "").strip()
+                if not addr:
+                    parts = [x.strip() for x in [p.house_name, p.island, p.atoll] if x and x.strip()]
+                    addr = ", ".join(parts)
+                existing_phones = set(phones_by_person.get(p.id, set()))
+                if (p.phone or "").strip():
+                    existing_phones.add((p.phone or "").strip())
+                match_list.append({
+                    "id": p.id,
+                    "code": p.code,
+                    "name": p.name,
+                    "id_card": p.id_card or "",
+                    "address": addr,
+                    "phone": p.phone or "",
+                    "already_has_phone": phone in existing_phones,
+                })
+            results.append({"name": name, "phone": phone, "matches": match_list})
+
+        return jsonify({"results": results})
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        return jsonify({"error": f"{type(exc).__name__}: {exc}"}), 500
 
 
 @app.route("/api/admin/phone-import/search")

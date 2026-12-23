@@ -1,0 +1,369 @@
+{% extends "base.html" %}
+{% block title %}People Directory — ATLAS{% endblock %}
+{% block content %}
+<div class="space-y-4">
+  <!-- Header Banner (matching People Directory & Profiles layout) -->
+  <div class="rounded-xl bg-white/85 dark:bg-[#12151C]/85 backdrop-blur-md border border-slate-200/80 dark:border-white/[0.08] px-6 py-5 flex flex-wrap items-center justify-between gap-4 ops-reveal" style="--delay: 0ms;">
+    <div class="min-w-0">
+      <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">People Directory &amp; Profiles</h1>
+      <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">Search, inspect, and manage profiles, linked accounts, and family connections.</p>
+    </div>
+    <div class="flex items-center gap-6 shrink-0">
+      <div class="hidden sm:block w-px h-11 bg-slate-200 dark:bg-white/[0.1]"></div>
+      <div class="text-right">
+        <div class="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">Total Profiles</div>
+        <div class="text-2xl sm:text-3xl font-extrabold font-mono tracking-tight text-slate-900 dark:text-white leading-tight mt-0.5">{{ "{:,}".format(total_people) }}</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Search Bar Row -->
+  <form method="get" action="{{ url_for('people') }}" class="space-y-3 ops-reveal" style="--delay: 60ms;">
+    <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+      <div class="relative flex-1 min-w-0">
+        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input
+          name="q"
+          value="{{ q }}"
+          autofocus
+          placeholder="Search name, ID card, phone, house, island..."
+          class="w-full h-11 pl-10 pr-4 rounded-xl text-sm bg-white/85 dark:bg-[#12151C]/85 border border-slate-200/80 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-sky-500 transition-colors"
+        />
+      </div>
+
+      <button
+        type="button"
+        id="btn-toggle-adv"
+        aria-expanded="{{ 'true' if adv_open else 'false' }}"
+        class="h-11 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 bg-white/85 dark:bg-[#12151C]/85 border border-slate-200/80 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors shrink-0"
+      >
+        <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+        <span>Advanced search</span>
+      </button>
+
+      <button
+        type="submit"
+        class="h-11 px-5 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 bg-sky-600/15 dark:bg-sky-500/15 hover:bg-sky-600 text-sky-700 dark:text-sky-300 hover:text-white border border-sky-500/40 transition-colors shrink-0"
+      >
+        <i data-lucide="search" class="w-3.5 h-3.5"></i>
+        <span>Search</span>
+      </button>
+    </div>
+
+    <!-- Collapsible Advanced Search Filters (Cascading Atoll -> Island -> Searchable House Name) -->
+    <div id="adv-search-panel" class="{% if not adv_open %}hidden{% endif %} glass rounded-xl p-4 space-y-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <!-- 1. Atoll Dropdown -->
+        <div>
+          <label for="adv-atoll" class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Atoll</label>
+          <select id="adv-atoll" name="atoll" class="w-full h-10 px-3 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 transition-colors">
+            <option value="">Select atoll...</option>
+            {% for a in atolls %}
+              <option value="{{ a }}" {% if atoll == a %}selected{% endif %}>{{ a }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <!-- 2. Island Dropdown (unlocked after Atoll is selected) -->
+        <div>
+          <label for="adv-island" class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Island</label>
+          <select id="adv-island" name="island" data-initial="{{ island }}" {% if not atoll %}disabled{% endif %} class="w-full h-10 px-3 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
+            <option value="">{% if atoll %}Loading islands...{% else %}Select an atoll first{% endif %}</option>
+          </select>
+        </div>
+
+        <!-- 3. Searchable House Name Dropdown (unlocked after Island is selected) -->
+        <div class="relative" id="adv-house-wrap">
+          <label for="adv-house" class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">House Name</label>
+          <div class="relative">
+            <input
+              id="adv-house"
+              name="house"
+              type="text"
+              autocomplete="off"
+              value="{{ house }}"
+              {% if not island %}disabled{% endif %}
+              placeholder="{% if island %}Type house name...{% else %}Select an island first{% endif %}"
+              class="w-full h-10 pl-3 pr-8 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-sky-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            />
+            <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          </div>
+          <div
+            id="adv-house-menu"
+            class="hidden absolute left-0 right-0 top-full mt-1 z-30 max-h-56 overflow-y-auto rounded-xl bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.12] shadow-xl shadow-slate-950/15 dark:shadow-black/50 p-1 space-y-0.5"
+          ></div>
+        </div>
+
+        <!-- 4. Status Filter -->
+        <div>
+          <label for="adv-filter" class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Status Filter</label>
+          <select id="adv-filter" name="filter" class="w-full h-10 px-3 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 transition-colors">
+            <option value="all" {% if flt == 'all' %}selected{% endif %}>All profiles</option>
+            <option value="linked" {% if flt == 'linked' %}selected{% endif %}>Linked accounts only</option>
+            <option value="flagged" {% if flt == 'flagged' %}selected{% endif %}>Flagged only</option>
+          </select>
+        </div>
+      </div>
+
+      {% if searched %}
+      <div class="flex justify-end">
+        <a href="{{ url_for('people') }}" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-sky-500 transition-colors">Clear filters</a>
+      </div>
+      {% endif %}
+    </div>
+  </form>
+
+  <!-- Optional Add Person Record (for editors/admin) -->
+  {% if user.is_super_admin or user.can_edit %}
+  <details class="glass rounded-xl px-4 py-3 ops-reveal" style="--delay: 90ms;">
+    <summary class="text-xs font-semibold text-sky-600 dark:text-sky-400 cursor-pointer select-none flex items-center gap-1.5 w-fit">
+      <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
+      <span>Add Person Record</span>
+    </summary>
+    <form method="post" action="{{ url_for('create_person') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 mt-3">
+      <input name="name" required placeholder="Full name" class="px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+      <input name="region" placeholder="Atoll / Island" class="px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+      <input name="tag" placeholder="Tag (e.g. Active Case)" class="px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+      <button type="submit" class="py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors">Save Person</button>
+      <textarea name="summary" rows="2" placeholder="Notes / summary" class="sm:col-span-2 lg:col-span-4 px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"></textarea>
+    </form>
+  </details>
+  {% endif %}
+
+  <!-- Search Results (Preview Cards Only) -->
+  {% if searched %}
+    <div class="space-y-2.5 ops-reveal" style="--delay: 120ms;">
+      <div class="flex items-center justify-between px-1">
+        <div class="text-xs font-semibold text-slate-600 dark:text-slate-400">
+          Showing <span class="font-mono text-slate-900 dark:text-white">{{ people | length }}</span> matching profile{{ '' if (people | length) == 1 else 's' }}{% if (people | length) == 50 %} (top 50){% endif %}
+        </div>
+        <a href="{{ url_for('people') }}" class="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline">Reset search</a>
+      </div>
+
+      {% for p in people %}
+        <div class="glass rounded-xl p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-sky-500/40 transition-colors">
+          <!-- Left: Compact Profile Preview -->
+          <div class="min-w-0 space-y-1.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">{{ p.name }}</h2>
+              {% if p.id_card %}
+                <span class="px-2 py-0.5 rounded-md font-mono text-[10px] font-semibold bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-white/[0.08]">{{ p.id_card }}</span>
+              {% endif %}
+              {% if p.status == 'flagged' %}
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider bg-rose-500/15 text-rose-600 dark:text-rose-300 border border-rose-500/25">Flagged</span>
+              {% elif p.source %}
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">{{ p.source }}</span>
+              {% endif %}
+            </div>
+
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+              <span class="font-mono text-[11px]">{{ p.code }}</span>
+              {% if p.island or p.atoll or p.region %}
+                <span class="inline-flex items-center gap-1">
+                  <i data-lucide="map-pin" class="w-3 h-3 text-slate-400"></i>
+                  {{ [p.atoll, p.island] | select | join(' ') or p.region }}
+                </span>
+              {% endif %}
+              {% if p.house_name %}
+                <span class="inline-flex items-center gap-1">
+                  <i data-lucide="home" class="w-3 h-3 text-slate-400"></i>
+                  {{ p.house_name }}
+                </span>
+              {% endif %}
+              {% if p.phone %}
+                <span class="inline-flex items-center gap-1 font-mono text-[11px]">
+                  <i data-lucide="phone" class="w-3 h-3 text-slate-400"></i>
+                  {{ p.phone }}
+                </span>
+              {% endif %}
+              {% if p.birthdate %}
+                <span class="inline-flex items-center gap-1 font-mono text-[11px]">
+                  <i data-lucide="calendar" class="w-3 h-3 text-slate-400"></i>
+                  {{ p.birthdate }}
+                </span>
+              {% endif %}
+              {% set lc = link_counts.get(p.id, 0) %}
+              {% if lc > 0 %}
+                <span class="px-1.5 py-0.5 rounded-md font-mono text-[10px] font-semibold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/25">{{ lc }} linked</span>
+              {% endif %}
+            </div>
+          </div>
+
+          <!-- Right: Open Profile Button -->
+          <div class="shrink-0">
+            <a
+              href="{{ url_for('person_profile', person_id=p.id) }}"
+              class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition-colors shadow-sm shadow-sky-600/20 whitespace-nowrap"
+            >
+              <span>Open Profile</span>
+              <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+            </a>
+          </div>
+        </div>
+      {% else %}
+        <div class="glass rounded-xl p-10 text-center space-y-2">
+          <div class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-white/[0.05] text-slate-400 flex items-center justify-center mx-auto">
+            <i data-lucide="search-x" class="w-5 h-5"></i>
+          </div>
+          <div class="text-sm font-semibold text-slate-900 dark:text-white">No matching profiles found</div>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Try a shorter name, ID card number, phone number, or use Advanced search.</p>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <!-- Clean Empty State Before Searching -->
+    <div class="glass rounded-xl py-16 px-6 text-center space-y-2.5 ops-reveal" style="--delay: 120ms;">
+      <div class="w-11 h-11 rounded-2xl bg-sky-500/10 border border-sky-500/20 text-sky-600 dark:text-sky-400 flex items-center justify-center mx-auto">
+        <i data-lucide="search" class="w-5 h-5"></i>
+      </div>
+      <div class="text-sm font-bold text-slate-900 dark:text-white">Start a search to view profiles</div>
+      <p class="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+        Enter a name, ID card number, phone number, house name, or island above. Matching profiles will appear here as previews so you can open the full profile on its own page.
+      </p>
+    </div>
+  {% endif %}
+</div>
+
+<script>
+  (function() {
+    const toggleBtn = document.getElementById('btn-toggle-adv');
+    const panel = document.getElementById('adv-search-panel');
+    const atollSel = document.getElementById('adv-atoll');
+    const islandSel = document.getElementById('adv-island');
+    const houseInp = document.getElementById('adv-house');
+    const houseMenu = document.getElementById('adv-house-menu');
+    const houseWrap = document.getElementById('adv-house-wrap');
+
+    if (toggleBtn && panel) {
+      toggleBtn.addEventListener('click', () => {
+        const isHidden = panel.classList.toggle('hidden');
+        toggleBtn.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+      });
+    }
+
+    function resetIsland() {
+      islandSel.innerHTML = '<option value="">Select an atoll first</option>';
+      islandSel.disabled = true;
+    }
+
+    function resetHouse(disable) {
+      houseInp.value = '';
+      houseMenu.classList.add('hidden');
+      houseMenu.innerHTML = '';
+      houseInp.disabled = disable;
+      houseInp.placeholder = disable ? 'Select an island first' : 'Type house name...';
+    }
+
+    async function loadIslands(atoll, preselect) {
+      if (!atoll) {
+        resetIsland();
+        resetHouse(true);
+        return;
+      }
+      islandSel.disabled = true;
+      islandSel.innerHTML = '<option value="">Loading islands...</option>';
+      try {
+        const res = await fetch(`/api/locations/islands?atoll=${encodeURIComponent(atoll)}`);
+        const list = await res.json();
+        if (!list.length) {
+          islandSel.innerHTML = '<option value="">No islands found</option>';
+          resetHouse(true);
+          return;
+        }
+        islandSel.innerHTML = '<option value="">Select island...</option>' +
+          list.map(name => `<option value="${name.replace(/"/g, '&quot;')}">${name.replace(/</g, '&lt;')}</option>`).join('');
+        islandSel.disabled = false;
+        if (preselect) {
+          islandSel.value = preselect;
+          if (islandSel.value === preselect) {
+            houseInp.disabled = false;
+            houseInp.placeholder = 'Type house name...';
+          }
+        }
+      } catch (e) {
+        islandSel.innerHTML = '<option value="">Failed to load</option>';
+      }
+    }
+
+    let houseTimer = null;
+    async function loadHouses(query) {
+      const island = islandSel.value;
+      const atoll = atollSel.value;
+      if (!island) {
+        houseMenu.classList.add('hidden');
+        return;
+      }
+      houseMenu.classList.remove('hidden');
+      houseMenu.innerHTML = '<div class="px-3 py-2 text-[11px] text-slate-400">Searching houses...</div>';
+      try {
+        const url = `/api/locations/houses?atoll=${encodeURIComponent(atoll)}&island=${encodeURIComponent(island)}&q=${encodeURIComponent(query)}`;
+        const res = await fetch(url);
+        const list = await res.json();
+        if (!list.length) {
+          houseMenu.innerHTML = '<div class="px-3 py-2 text-[11px] text-slate-400">No matching houses found.</div>';
+          return;
+        }
+        houseMenu.innerHTML = list.map(name => {
+          const safeAttr = name.replace(/"/g, '&quot;');
+          const safeText = name.replace(/</g, '&lt;');
+          return `<button type="button" data-house="${safeAttr}" class="w-full text-left px-3 py-1.5 rounded-lg text-xs text-slate-700 dark:text-slate-200 hover:bg-sky-500/15 hover:text-sky-700 dark:hover:text-sky-300 transition-colors truncate">${safeText}</button>`;
+        }).join('');
+        houseMenu.querySelectorAll('[data-house]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            houseInp.value = btn.dataset.house;
+            houseMenu.classList.add('hidden');
+          });
+        });
+      } catch (e) {
+        houseMenu.innerHTML = '<div class="px-3 py-2 text-[11px] text-rose-400">Could not load houses.</div>';
+      }
+    }
+
+    if (atollSel) {
+      atollSel.addEventListener('change', () => {
+        resetHouse(true);
+        loadIslands(atollSel.value, '');
+      });
+    }
+
+    if (islandSel) {
+      islandSel.addEventListener('change', () => {
+        if (islandSel.value) {
+          resetHouse(false);
+          houseInp.focus();
+        } else {
+          resetHouse(true);
+        }
+      });
+    }
+
+    if (houseInp) {
+      houseInp.addEventListener('focus', () => {
+        if (!houseInp.disabled) loadHouses(houseInp.value.trim());
+      });
+      houseInp.addEventListener('input', () => {
+        clearTimeout(houseTimer);
+        if (houseInp.disabled) return;
+        const val = houseInp.value.trim();
+        houseTimer = setTimeout(() => loadHouses(val), 120);
+      });
+      houseInp.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') houseMenu.classList.add('hidden');
+      });
+    }
+
+    document.addEventListener('click', (e) => {
+      if (houseWrap && !houseWrap.contains(e.target)) {
+        houseMenu.classList.add('hidden');
+      }
+    });
+
+    // Restore cascading state on page reload after searching
+    const initialAtoll = atollSel ? atollSel.value : '';
+    const initialIsland = islandSel ? (islandSel.dataset.initial || '') : '';
+    if (initialAtoll) {
+      loadIslands(initialAtoll, initialIsland);
+    }
+  })();
+</script>
+{% endblock %}
