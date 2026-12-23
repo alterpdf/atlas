@@ -2114,6 +2114,140 @@ def admin_device_action(device_id, action):
 
 
 
+@app.route("/api/admin/phone-import/match", methods=["POST"])
+@login_required
+@super_admin_required
+def api_admin_phone_import_match():
+    db = get_db()
+    payload = request.get_json(silent=True) or {}
+    rows = payload.get("rows") or []
+    results = []
+
+    for r in rows[:200]:
+        name = str(r.get("name", "")).strip()
+        phone = str(r.get("phone", "")).strip()
+        if not name or not phone:
+            continue
+
+        matches = (
+            db.query(Person)
+            .filter(func.lower(func.trim(Person.name)) == name.lower())
+            .limit(10)
+            .all()
+        )
+        match_list = []
+        for p in matches:
+            addr = (p.address or "").strip()
+            if not addr:
+                parts = [x.strip() for x in [p.house_name, p.island, p.atoll] if x and x.strip()]
+                addr = ", ".join(parts)
+            existing_phones = {
+                (ph.phone_number or "").strip()
+                for ph in db.query(PersonPhone).filter_by(person_id=p.id).all()
+            }
+            if (p.phone or "").strip():
+                existing_phones.add((p.phone or "").strip())
+            match_list.append({
+                "id": p.id,
+                "code": p.code,
+                "name": p.name,
+                "id_card": p.id_card or "",
+                "address": addr,
+                "phone": p.phone or "",
+                "already_has_phone": phone in existing_phones,
+            })
+
+        results.append({
+            "name": name,
+            "phone": phone,
+            "matches": match_list,
+        })
+
+    return jsonify({"results": results})
+
+
+@app.route("/api/admin/phone-import/search")
+@login_required
+@super_admin_required
+def api_admin_phone_import_search():
+    db = get_db()
+    q = request.args.get("q", "").strip()
+    if len(q) < 2:
+        return jsonify({"results": []})
+    like = f"%{q}%"
+    people = (
+        db.query(Person)
+        .filter(
+            or_(
+                Person.name.ilike(like),
+                Person.common_name.ilike(like),
+                Person.nickname.ilike(like),
+                Person.id_card.ilike(like),
+                Person.house_name.ilike(like),
+                Person.island.ilike(like),
+            )
+        )
+        .limit(15)
+        .all()
+    )
+    out = []
+    for p in people:
+        addr = (p.address or "").strip()
+        if not addr:
+            parts = [x.strip() for x in [p.house_name, p.island, p.atoll] if x and x.strip()]
+            addr = ", ".join(parts)
+        out.append({
+            "id": p.id,
+            "code": p.code,
+            "name": p.name,
+            "id_card": p.id_card or "",
+            "address": addr,
+            "phone": p.phone or "",
+        })
+    return jsonify({"results": out})
+
+
+@app.route("/api/admin/phone-import/merge", methods=["POST"])
+@login_required
+@super_admin_required
+def api_admin_phone_import_merge():
+    db = get_db()
+    payload = request.get_json(silent=True) or {}
+    person_id = payload.get("person_id")
+    phone = str(payload.get("phone", "")).strip()[:60]
+    label = str(payload.get("label", "Mobile")).strip()[:40] or "Mobile"
+    if not person_id or not phone:
+        return jsonify({"ok": False, "error": "person_id and phone are required"}), 400
+
+    p = db.get(Person, int(person_id))
+    if not p:
+        return jsonify({"ok": False, "error": "Person not found"}), 404
+
+    existing = (
+        db.query(PersonPhone)
+        .filter_by(person_id=p.id, phone_number=phone)
+        .first()
+    )
+    if existing:
+        return jsonify({"ok": True, "duplicate": True, "person_name": p.name})
+
+    has_any = db.query(PersonPhone).filter_by(person_id=p.id).first() is not None
+    pp = PersonPhone(
+        person_id=p.id,
+        phone_number=phone,
+        label=label,
+        is_primary=not has_any,
+        note="Merged via Phone Sheet Import",
+        added_by=session.get("user_name") or "Super Admin",
+    )
+    db.add(pp)
+    if not (p.phone or "").strip():
+        p.phone = phone
+    db.commit()
+    log_audit(db, "edit", f"Merged phone {phone} into {p.name} ({p.code})")
+    return jsonify({"ok": True, "duplicate": False, "person_name": p.name})
+
+
 @app.route("/admin/import-batch", methods=["POST"])
 @login_required
 @super_admin_required

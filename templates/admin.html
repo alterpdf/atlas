@@ -17,6 +17,7 @@
     <div class="flex flex-wrap gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#0B0D11]/80 border border-slate-200/80 dark:border-white/[0.08] text-xs font-semibold">
       <a href="{{ url_for('admin', tab='members') }}" class="px-3 py-1.5 rounded-lg transition-colors {% if tab == 'members' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white{% endif %}">Team &amp; Permissions</a>
       <a href="{{ url_for('admin', tab='import') }}" class="px-3 py-1.5 rounded-lg transition-colors {% if tab == 'import' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white{% endif %}">Import CSV</a>
+      <a href="{{ url_for('admin', tab='phones') }}" class="px-3 py-1.5 rounded-lg transition-colors {% if tab == 'phones' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white{% endif %}">Phone Import</a>
       <a href="{{ url_for('admin', tab='audit') }}" class="px-3 py-1.5 rounded-lg transition-colors {% if tab == 'audit' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white{% endif %}">Audit Log</a>
     </div>
   </div>
@@ -458,6 +459,322 @@
         <p class="text-xs text-slate-500 dark:text-slate-400">No devices registered yet.</p>
       {% endfor %}
     </div>
+
+  {% elif tab == 'phones' %}
+    <div class="space-y-4 ops-reveal" style="--delay: 60ms;">
+      <div class="glass rounded-xl p-6 space-y-4">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900 dark:text-white">Import &amp; Link Phone Numbers (Excel / CSV)</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Upload an <strong>.xlsx</strong>, <strong>.xls</strong>, or <strong>.csv</strong> file with names and phone numbers. Exact name matches ask for your manual approval to merge. Rows without an exact match let you search the database by name and pick the right person.
+          </p>
+        </div>
+
+        <div class="p-4 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-dashed border-slate-300 dark:border-white/[0.12] space-y-3">
+          <input id="pi-file-input" type="file" accept=".xlsx,.xls,.csv" class="block w-full text-xs text-slate-600 dark:text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-sky-600 file:text-white hover:file:bg-sky-500 cursor-pointer" />
+          <div id="pi-mapper" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-2 border-t border-slate-200/70 dark:border-white/[0.06]">
+            <div>
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Name Column</label>
+              <select id="pi-col-name" class="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"></select>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Phone Column</label>
+              <select id="pi-col-phone" class="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"></select>
+            </div>
+            <button id="pi-match-btn" type="button" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors">Check Matches in DB</button>
+          </div>
+          <div id="pi-status" class="hidden text-xs font-medium text-slate-600 dark:text-slate-300"></div>
+        </div>
+      </div>
+
+      <!-- Review Queue -->
+      <div id="pi-review-wrap" class="hidden glass rounded-xl p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200/80 dark:border-white/[0.08]">
+          <div class="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+            <button type="button" data-pi-filter="all" class="pi-filter-btn px-3 py-1 rounded-lg bg-sky-600 text-white">All (<span id="pi-cnt-all">0</span>)</button>
+            <button type="button" data-pi-filter="exact" class="pi-filter-btn px-3 py-1 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300">Exact Matches (<span id="pi-cnt-exact">0</span>)</button>
+            <button type="button" data-pi-filter="unmatched" class="pi-filter-btn px-3 py-1 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300">Needs Search (<span id="pi-cnt-unmatched">0</span>)</button>
+            <button type="button" data-pi-filter="done" class="pi-filter-btn px-3 py-1 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300">Done (<span id="pi-cnt-done">0</span>)</button>
+          </div>
+        </div>
+
+        <div id="pi-rows" class="space-y-3"></div>
+      </div>
+    </div>
+
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+    <script>
+      (function() {
+        const fileInput = document.getElementById('pi-file-input');
+        const mapper = document.getElementById('pi-mapper');
+        const colNameSel = document.getElementById('pi-col-name');
+        const colPhoneSel = document.getElementById('pi-col-phone');
+        const matchBtn = document.getElementById('pi-match-btn');
+        const statusEl = document.getElementById('pi-status');
+        const reviewWrap = document.getElementById('pi-review-wrap');
+        const rowsContainer = document.getElementById('pi-rows');
+
+        let parsedRows = [];
+        let headers = [];
+        let queue = [];
+        let activeFilter = 'all';
+
+        function esc(str) {
+          return String(str || '').replace(/[&<>"']/g, c => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+          }[c]));
+        }
+
+        function showStatus(msg) {
+          statusEl.classList.remove('hidden');
+          statusEl.textContent = msg;
+        }
+
+        function guessCol(hdrs, keywords) {
+          for (const kw of keywords) {
+            const found = hdrs.find(h => h.toLowerCase().includes(kw));
+            if (found) return found;
+          }
+          return hdrs[0] || '';
+        }
+
+        fileInput.addEventListener('change', async () => {
+          const file = fileInput.files[0];
+          if (!file) return;
+          if (typeof XLSX === 'undefined') {
+            showStatus('Spreadsheet reader failed to load. Check your internet connection and refresh.');
+            return;
+          }
+          showStatus('Reading spreadsheet in your browser...');
+          try {
+            const buf = await file.arrayBuffer();
+            const wb = XLSX.read(buf, { type: 'array' });
+            const ws = wb.Sheets[wb.SheetNames[0]];
+            parsedRows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+            if (!parsedRows.length) {
+              showStatus('The spreadsheet appears to be empty.');
+              mapper.classList.add('hidden');
+              return;
+            }
+            headers = Object.keys(parsedRows[0]);
+            const nameGuess = guessCol(headers, ['full name', 'name', 'person']);
+            const phoneGuess = guessCol(headers, ['phone', 'mobile', 'number', 'contact', 'tel']);
+
+            colNameSel.innerHTML = headers.map(h => `<option value="${esc(h)}"${h === nameGuess ? ' selected' : ''}>${esc(h)}</option>`).join('');
+            colPhoneSel.innerHTML = headers.map(h => `<option value="${esc(h)}"${h === phoneGuess ? ' selected' : ''}>${esc(h)}</option>`).join('');
+            mapper.classList.remove('hidden');
+            showStatus(`Loaded ${parsedRows.length} rows. Confirm columns and click "Check Matches in DB".`);
+          } catch (err) {
+            showStatus('Could not read file: ' + err.message);
+          }
+        });
+
+        function updateCounts() {
+          const exact = queue.filter(it => !it.done && it.matches.length > 0).length;
+          const unmatched = queue.filter(it => !it.done && it.matches.length === 0).length;
+          const done = queue.filter(it => it.done).length;
+          document.getElementById('pi-cnt-all').textContent = queue.length;
+          document.getElementById('pi-cnt-exact').textContent = exact;
+          document.getElementById('pi-cnt-unmatched').textContent = unmatched;
+          document.getElementById('pi-cnt-done').textContent = done;
+        }
+
+        function renderQueue() {
+          updateCounts();
+          const filtered = queue.filter(it => {
+            if (activeFilter === 'exact') return !it.done && it.matches.length > 0;
+            if (activeFilter === 'unmatched') return !it.done && it.matches.length === 0;
+            if (activeFilter === 'done') return it.done;
+            return true;
+          });
+
+          if (!filtered.length) {
+            rowsContainer.innerHTML = '<div class="text-xs text-slate-500 text-center py-6">No rows in this view.</div>';
+            return;
+          }
+
+          rowsContainer.innerHTML = filtered.map(it => {
+            if (it.done) {
+              return `
+                <div class="p-3.5 rounded-xl bg-slate-50/70 dark:bg-[#0B0D11]/50 border border-slate-200/70 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-xs opacity-75">
+                  <div>
+                    <span class="font-semibold text-slate-900 dark:text-white">${esc(it.name)}</span>
+                    <span class="font-mono text-slate-500 ml-2">${esc(it.phone)}</span>
+                  </div>
+                  <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${it.doneKind === 'merged' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-slate-200/80 dark:bg-white/[0.08] text-slate-500'}">${esc(it.doneLabel)}</span>
+                </div>`;
+            }
+
+            const hasExact = it.matches.length > 0;
+            const badge = hasExact
+              ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">${it.matches.length === 1 ? 'Exact Match' : it.matches.length + ' Exact Matches'}</span>`
+              : `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25">No Exact Match</span>`;
+
+            const matchesHtml = hasExact
+              ? it.matches.map(m => `
+                  <div class="p-2.5 rounded-lg bg-white dark:bg-[#12151C] border border-slate-200/80 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="min-w-0">
+                      <div class="font-semibold text-slate-900 dark:text-white">${esc(m.name)} <span class="font-mono text-[10px] text-slate-500">${esc(m.code)}${m.id_card ? ' · ' + esc(m.id_card) : ''}</span></div>
+                      <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${esc(m.address || 'No address')}${m.phone ? ' · Current: ' + esc(m.phone) : ''}</div>
+                    </div>
+                    ${m.already_has_phone
+                      ? '<span class="px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase bg-sky-500/15 text-sky-700 dark:text-sky-300">Already Linked</span>'
+                      : `<button type="button" data-pi-merge="${it.idx}" data-person-id="${m.id}" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition-colors">Approve &amp; Merge</button>`}
+                  </div>`).join('')
+              : '';
+
+            return `
+              <div class="p-4 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/80 dark:border-white/[0.08] space-y-3" data-pi-card="${it.idx}">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2 min-w-0">
+                    <span class="text-sm font-bold text-slate-900 dark:text-white">${esc(it.name)}</span>
+                    <span class="px-2 py-0.5 rounded-md font-mono text-xs bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] text-sky-700 dark:text-sky-300">${esc(it.phone)}</span>
+                    ${badge}
+                  </div>
+                  <button type="button" data-pi-skip="${it.idx}" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/[0.08]">Skip</button>
+                </div>
+                ${matchesHtml ? `<div class="space-y-1.5">${matchesHtml}</div>` : ''}
+                <div class="space-y-2 pt-1">
+                  <div class="flex gap-2">
+                    <input type="text" data-pi-search-input="${it.idx}" value="${esc(hasExact ? '' : it.name)}" placeholder="Search database by name, ID card, house, or island..." class="w-full px-3 py-1.5 rounded-lg text-xs bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+                    <button type="button" data-pi-search-btn="${it.idx}" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-200/80 dark:bg-white/[0.08] hover:bg-slate-300 dark:hover:bg-white/[0.12] text-slate-800 dark:text-slate-100 shrink-0">Search DB</button>
+                  </div>
+                  <div id="pi-search-results-${it.idx}" class="space-y-1.5"></div>
+                </div>
+              </div>`;
+          }).join('');
+        }
+
+        document.querySelectorAll('.pi-filter-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            activeFilter = btn.dataset.piFilter;
+            document.querySelectorAll('.pi-filter-btn').forEach(b => {
+              b.className = b === btn
+                ? 'pi-filter-btn px-3 py-1 rounded-lg bg-sky-600 text-white'
+                : 'pi-filter-btn px-3 py-1 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300';
+            });
+            renderQueue();
+          });
+        });
+
+        matchBtn.addEventListener('click', async () => {
+          const nk = colNameSel.value;
+          const pk = colPhoneSel.value;
+          const clean = parsedRows
+            .map(r => ({ name: String(r[nk] || '').trim(), phone: String(r[pk] || '').trim() }))
+            .filter(r => r.name && r.phone);
+
+          if (!clean.length) {
+            showStatus('No valid name + phone rows found with the selected columns.');
+            return;
+          }
+
+          matchBtn.disabled = true;
+          queue = [];
+          reviewWrap.classList.remove('hidden');
+          const batchSize = 100;
+          try {
+            for (let i = 0; i < clean.length; i += batchSize) {
+              const slice = clean.slice(i, i + batchSize);
+              showStatus(`Cross-checking ${Math.min(i + batchSize, clean.length)} / ${clean.length} rows against database...`);
+              const res = await fetch('/api/admin/phone-import/match', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ rows: slice })
+              });
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              const data = await res.json();
+              (data.results || []).forEach(r => {
+                queue.push({
+                  idx: queue.length,
+                  name: r.name,
+                  phone: r.phone,
+                  matches: r.matches || [],
+                  done: false,
+                  doneKind: '',
+                  doneLabel: ''
+                });
+              });
+            }
+            showStatus(`Checked ${queue.length} rows. Review exact matches and search unmatched names below.`);
+            renderQueue();
+          } catch (err) {
+            showStatus('Error checking matches: ' + err.message);
+          } finally {
+            matchBtn.disabled = false;
+          }
+        });
+
+        rowsContainer.addEventListener('click', async (e) => {
+          const skipBtn = e.target.closest('[data-pi-skip]');
+          if (skipBtn) {
+            const it = queue[Number(skipBtn.dataset.piSkip)];
+            if (it) { it.done = true; it.doneKind = 'skipped'; it.doneLabel = 'Skipped'; renderQueue(); }
+            return;
+          }
+
+          const mergeBtn = e.target.closest('[data-pi-merge]');
+          if (mergeBtn) {
+            const idx = Number(mergeBtn.dataset.piMerge);
+            const personId = Number(mergeBtn.dataset.personId);
+            const it = queue[idx];
+            if (!it) return;
+            mergeBtn.disabled = true;
+            mergeBtn.textContent = 'Merging...';
+            try {
+              const res = await fetch('/api/admin/phone-import/merge', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ person_id: personId, phone: it.phone, label: 'Mobile' })
+              });
+              const data = await res.json();
+              if (!res.ok || !data.ok) throw new Error(data.error || 'Merge failed');
+              it.done = true;
+              it.doneKind = 'merged';
+              it.doneLabel = data.duplicate ? `Already on ${data.person_name}` : `Merged → ${data.person_name}`;
+              renderQueue();
+            } catch (err) {
+              mergeBtn.disabled = false;
+              mergeBtn.textContent = 'Approve & Merge';
+              alert('Could not merge: ' + err.message);
+            }
+            return;
+          }
+
+          const searchBtn = e.target.closest('[data-pi-search-btn]');
+          if (searchBtn) {
+            const idx = Number(searchBtn.dataset.piSearchBtn);
+            const inp = rowsContainer.querySelector(`[data-pi-search-input="${idx}"]`);
+            const box = document.getElementById(`pi-search-results-${idx}`);
+            const q = (inp ? inp.value : '').trim();
+            if (q.length < 2) {
+              box.innerHTML = '<div class="text-[11px] text-amber-600 dark:text-amber-400">Type at least 2 characters to search.</div>';
+              return;
+            }
+            box.innerHTML = '<div class="text-[11px] text-slate-500">Searching database...</div>';
+            try {
+              const res = await fetch('/api/admin/phone-import/search?q=' + encodeURIComponent(q));
+              const data = await res.json();
+              const list = data.results || [];
+              if (!list.length) {
+                box.innerHTML = '<div class="text-[11px] text-slate-500">No people found for that search.</div>';
+                return;
+              }
+              box.innerHTML = list.map(m => `
+                <div class="p-2.5 rounded-lg bg-white dark:bg-[#12151C] border border-slate-200/80 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div class="min-w-0">
+                    <div class="font-semibold text-slate-900 dark:text-white">${esc(m.name)} <span class="font-mono text-[10px] text-slate-500">${esc(m.code)}${m.id_card ? ' · ' + esc(m.id_card) : ''}</span></div>
+                    <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${esc(m.address || 'No address')}${m.phone ? ' · Current: ' + esc(m.phone) : ''}</div>
+                  </div>
+                  <button type="button" data-pi-merge="${idx}" data-person-id="${m.id}" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold transition-colors">Link Phone</button>
+                </div>`).join('');
+            } catch (err) {
+              box.innerHTML = '<div class="text-[11px] text-rose-500">Search failed.</div>';
+            }
+          }
+        });
+      })();
+    </script>
 
   {% elif tab == 'import' %}
     <div class="glass rounded-xl p-6 space-y-4 ops-reveal" style="--delay: 60ms;">
