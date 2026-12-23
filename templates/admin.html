@@ -161,7 +161,7 @@
           </div>
         </div>
         <div class="flex flex-wrap gap-2">
-          {% for key, label in [('can_search','Search'),('can_edit','Edit'),('can_link','Link Accounts'),('can_graph','Graph'),('can_export','Export')] %}
+          {% for key, label in [('can_search','Search'),('can_edit','Edit'),('can_link','Link Accounts'),('can_graph','Graph'),('can_export','Export'),('can_phones','Phone Numbers')] %}
             <form method="post" action="{{ url_for('admin_toggle_perm', user_id=m.id, perm=key) }}">
               <button type="submit" {% if m.is_super_admin %}disabled{% endif %} class="px-3 py-1 rounded-lg text-[11px] font-semibold border transition-colors {% if m[key] %}bg-sky-500/15 border-sky-500/35 text-sky-700 dark:text-sky-300{% else %}bg-slate-50 dark:bg-[#0B0D11]/60 border-slate-200 dark:border-white/[0.08] text-slate-400 dark:text-slate-500{% endif %}">
                 {{ label }}: {{ 'ON' if m[key] else 'OFF' }}

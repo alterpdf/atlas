@@ -82,6 +82,7 @@ class User(Base):
     can_link = Column(Boolean, default=False, nullable=False)
     can_graph = Column(Boolean, default=True, nullable=False)
     can_export = Column(Boolean, default=False, nullable=False)
+    can_phones = Column(Boolean, default=False, nullable=False)
     role_title = Column(String(120), default="", nullable=False)
     badge_number = Column(String(40), default="", nullable=False)
     date_of_birth = Column(String(40), default="", nullable=False)
@@ -241,6 +242,20 @@ class AuditLog(Base):
     created_at = Column(DateTime, default=utcnow)
 
 
+class PhoneImportEntry(Base):
+    __tablename__ = "phone_import_entries"
+    id = Column(Integer, primary_key=True)
+    name = Column(String(200), nullable=False, index=True)
+    phone = Column(String(60), nullable=False, index=True)
+    status = Column(String(30), default="needs_search", nullable=False, index=True)  # exact / needs_search / already_in_db / merged / skipped
+    linked_person_id = Column(Integer, ForeignKey("persons.id"), nullable=True, index=True)
+    added_by = Column(String(120), default="Super Admin", nullable=False)
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow)
+
+    linked_person = relationship("Person", foreign_keys=[linked_person_id])
+
+
 Base.metadata.create_all(bind=engine)
 
 
@@ -299,6 +314,7 @@ def run_light_migrations():
                 ("stat_collection", "INTEGER DEFAULT 0"),
                 ("stat_sanitized", "INTEGER DEFAULT 0"),
                 ("stat_pending", "INTEGER DEFAULT 0"),
+                ("can_phones", "BOOLEAN DEFAULT FALSE"),
             ]
             for col, coltype in user_add_cols:
                 if col not in ucols:
@@ -1830,6 +1846,274 @@ def graph_connect():
 # ---------------------------------------------------------------------------
 # Routes: Admin Panel (Super Admin Only)
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Routes: Persistent Phone Numbers Directory & Import Queue (/phones)
+# ---------------------------------------------------------------------------
+@app.route("/phones")
+@login_required
+@perm_required("can_phones")
+def phones_page():
+    db = get_db()
+    tab = request.args.get("tab", "exact").strip()
+    if tab not in ("exact", "needs_search", "already_in_db", "merged", "skipped"):
+        tab = "exact"
+    q = request.args.get("q", "").strip()
+    page = max(1, request.args.get("page", 1, type=int) or 1)
+    per_page = 40
+
+    counts = {
+        "exact": db.query(func.count(PhoneImportEntry.id)).filter_by(status="exact").scalar() or 0,
+        "needs_search": db.query(func.count(PhoneImportEntry.id)).filter_by(status="needs_search").scalar() or 0,
+        "already_in_db": db.query(func.count(PhoneImportEntry.id)).filter_by(status="already_in_db").scalar() or 0,
+        "merged": db.query(func.count(PhoneImportEntry.id)).filter_by(status="merged").scalar() or 0,
+        "skipped": db.query(func.count(PhoneImportEntry.id)).filter_by(status="skipped").scalar() or 0,
+    }
+
+    query = db.query(PhoneImportEntry).filter_by(status=tab)
+    if q:
+        like = f"%{q}%"
+        query = query.filter(or_(PhoneImportEntry.name.ilike(like), PhoneImportEntry.phone.ilike(like)))
+    total_filtered = query.count()
+    entries = (
+        query.order_by(PhoneImportEntry.id.desc())
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+
+    # Bulk-load exact match candidates for the Approvals tab (avoids N+1 queries)
+    matches_by_entry = {}
+    if tab == "exact" and entries:
+        uniq_names = list({(e.name or "").strip().lower() for e in entries if (e.name or "").strip()})
+        if uniq_names:
+            people = (
+                db.query(Person)
+                .filter(func.lower(func.trim(Person.name)).in_(uniq_names))
+                .all()
+            )
+            by_name = {}
+            for p in people:
+                key = (p.name or "").strip().lower()
+                bucket = by_name.setdefault(key, [])
+                if len(bucket) < 8:
+                    addr = (p.address or "").strip()
+                    if not addr:
+                        parts = [x.strip() for x in [p.house_name, p.island, p.atoll] if x and x.strip()]
+                        addr = ", ".join(parts)
+                    bucket.append({
+                        "id": p.id,
+                        "code": p.code,
+                        "name": p.name,
+                        "id_card": p.id_card or "",
+                        "address": addr,
+                        "phone": p.phone or "",
+                    })
+            for e in entries:
+                matches_by_entry[e.id] = by_name.get((e.name or "").strip().lower(), [])
+
+    return render_template(
+        "phones.html",
+        tab=tab,
+        q=q,
+        page=page,
+        per_page=per_page,
+        total_filtered=total_filtered,
+        total_pages=max(1, (total_filtered + per_page - 1) // per_page),
+        counts=counts,
+        entries=entries,
+        matches_by_entry=matches_by_entry,
+    )
+
+
+@app.route("/api/phones/import", methods=["POST"])
+@login_required
+@perm_required("can_phones")
+def api_phones_import():
+    try:
+        db = get_db()
+        payload = request.get_json(silent=True) or {}
+        rows = payload.get("rows") or []
+
+        clean_rows = []
+        unique_names = set()
+        unique_phones = set()
+        for r in rows[:200]:
+            name = str(r.get("name", "")).strip()[:200]
+            phone = str(r.get("phone", "")).strip()[:60]
+            if not name or not phone:
+                continue
+            clean_rows.append((name, phone))
+            unique_names.add(name.lower())
+            unique_phones.add(phone)
+
+        if not clean_rows:
+            return jsonify({"added": 0, "skipped_existing": 0})
+
+        # 1) Already saved in phone_import_entries?
+        existing_entries = {
+            ((e.name or "").strip().lower(), (e.phone or "").strip())
+            for e in db.query(PhoneImportEntry.name, PhoneImportEntry.phone)
+            .filter(PhoneImportEntry.phone.in_(list(unique_phones)))
+            .all()
+        }
+
+        # 2) Already linked to a Person in the DB? (check both Person.phone and PersonPhone)
+        phone_to_person_id = {}
+        for pid, ph in db.query(Person.id, Person.phone).filter(Person.phone.in_(list(unique_phones))).all():
+            if ph:
+                phone_to_person_id.setdefault(ph.strip(), pid)
+        for pid, ph in db.query(PersonPhone.person_id, PersonPhone.phone_number).filter(PersonPhone.phone_number.in_(list(unique_phones))).all():
+            if ph:
+                phone_to_person_id.setdefault(ph.strip(), pid)
+
+        # 3) Exact name matches in persons?
+        exact_name_set = {
+            (row[0] or "").strip().lower()
+            for row in db.query(Person.name).filter(func.lower(func.trim(Person.name)).in_(list(unique_names))).all()
+        }
+
+        who = session.get("user_name") or "User"
+        added = 0
+        skipped_existing = 0
+        stats = {"exact": 0, "needs_search": 0, "already_in_db": 0}
+        for name, phone in clean_rows:
+            key = (name.lower(), phone)
+            if key in existing_entries:
+                skipped_existing += 1
+                continue
+            existing_entries.add(key)
+
+            if phone in phone_to_person_id:
+                status = "already_in_db"
+                linked_pid = phone_to_person_id[phone]
+            elif name.lower() in exact_name_set:
+                status = "exact"
+                linked_pid = None
+            else:
+                status = "needs_search"
+                linked_pid = None
+
+            db.add(PhoneImportEntry(
+                name=name,
+                phone=phone,
+                status=status,
+                linked_person_id=linked_pid,
+                added_by=who,
+            ))
+            stats[status] += 1
+            added += 1
+
+        db.commit()
+        return jsonify({"added": added, "skipped_existing": skipped_existing, "stats": stats})
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        return jsonify({"error": f"{type(exc).__name__}: {exc}"}), 500
+
+
+@app.route("/api/phones/search-person")
+@login_required
+@perm_required("can_phones")
+def api_phones_search_person():
+    db = get_db()
+    q = request.args.get("q", "").strip()
+    if len(q) < 2:
+        return jsonify({"results": []})
+    like = f"%{q}%"
+    people = (
+        db.query(Person)
+        .filter(
+            or_(
+                Person.name.ilike(like),
+                Person.common_name.ilike(like),
+                Person.nickname.ilike(like),
+                Person.id_card.ilike(like),
+                Person.house_name.ilike(like),
+                Person.island.ilike(like),
+            )
+        )
+        .limit(15)
+        .all()
+    )
+    out = []
+    for p in people:
+        addr = (p.address or "").strip()
+        if not addr:
+            parts = [x.strip() for x in [p.house_name, p.island, p.atoll] if x and x.strip()]
+            addr = ", ".join(parts)
+        out.append({
+            "id": p.id,
+            "code": p.code,
+            "name": p.name,
+            "id_card": p.id_card or "",
+            "address": addr,
+            "phone": p.phone or "",
+        })
+    return jsonify({"results": out})
+
+
+@app.route("/api/phones/<int:entry_id>/merge", methods=["POST"])
+@login_required
+@perm_required("can_phones")
+def api_phones_merge(entry_id):
+    db = get_db()
+    entry = db.get(PhoneImportEntry, entry_id)
+    if not entry:
+        return jsonify({"ok": False, "error": "Entry not found"}), 404
+    payload = request.get_json(silent=True) or {}
+    person_id = payload.get("person_id")
+    if not person_id:
+        return jsonify({"ok": False, "error": "person_id is required"}), 400
+    p = db.get(Person, int(person_id))
+    if not p:
+        return jsonify({"ok": False, "error": "Person not found"}), 404
+
+    existing = db.query(PersonPhone).filter_by(person_id=p.id, phone_number=entry.phone).first()
+    duplicate = existing is not None
+    if not existing:
+        has_any = db.query(PersonPhone).filter_by(person_id=p.id).first() is not None
+        db.add(PersonPhone(
+            person_id=p.id,
+            phone_number=entry.phone,
+            label="Mobile",
+            is_primary=not has_any,
+            note="Merged via Phone Numbers page",
+            added_by=session.get("user_name") or "User",
+        ))
+    if not (p.phone or "").strip():
+        p.phone = entry.phone
+
+    entry.status = "already_in_db" if duplicate else "merged"
+    entry.linked_person_id = p.id
+    entry.updated_at = utcnow()
+    db.commit()
+    log_audit(db, "edit", f"Merged phone {entry.phone} into {p.name} ({p.code})")
+    return jsonify({"ok": True, "duplicate": duplicate, "person_name": p.name, "status": entry.status})
+
+
+@app.route("/api/phones/<int:entry_id>/status", methods=["POST"])
+@login_required
+@perm_required("can_phones")
+def api_phones_status(entry_id):
+    db = get_db()
+    entry = db.get(PhoneImportEntry, entry_id)
+    if not entry:
+        return jsonify({"ok": False, "error": "Entry not found"}), 404
+    payload = request.get_json(silent=True) or {}
+    action = str(payload.get("action", "")).strip()
+    if action == "skip":
+        entry.status = "skipped"
+    elif action == "restore":
+        has_exact = db.query(Person.id).filter(func.lower(func.trim(Person.name)) == (entry.name or "").strip().lower()).first() is not None
+        entry.status = "exact" if has_exact else "needs_search"
+        entry.linked_person_id = None
+    else:
+        return jsonify({"ok": False, "error": "Invalid action"}), 400
+    entry.updated_at = utcnow()
+    db.commit()
+    return jsonify({"ok": True, "status": entry.status})
+
+
 @app.route("/admin")
 @login_required
 @super_admin_required
@@ -2066,7 +2350,7 @@ def admin_edit_member(user_id):
 @login_required
 @super_admin_required
 def admin_toggle_perm(user_id, perm):
-    if perm not in {"can_search", "can_edit", "can_link", "can_graph", "can_export"}:
+    if perm not in {"can_search", "can_edit", "can_link", "can_graph", "can_export", "can_phones"}:
         abort(400)
     db = get_db()
     m = db.get(User, user_id)

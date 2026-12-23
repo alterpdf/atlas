@@ -31,6 +31,9 @@
 {% if p.is_super_admin or p.can_export %}
   {% set _ = active_perms.append(('Export Data', 'download')) %}
 {% endif %}
+{% if p.is_super_admin or p.can_phones %}
+  {% set _ = active_perms.append(('Phone Numbers', 'phone')) %}
+{% endif %}
 
 <div class="w-full max-w-[1600px] mx-auto space-y-5">
   <!-- Profile Header Card -->

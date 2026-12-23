@@ -271,6 +271,12 @@
                 <span class="sb-label">People</span>
               </a>
               {% endif %}
+        {% if user.is_super_admin or user.can_phones %}
+        <a href="{{ url_for('phones_page') }}" data-tip="Phone Numbers" title="Phone Numbers" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium transition-all {% if request.endpoint == 'phones_page' %}bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/25{% else %}text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/[0.05] border border-transparent{% endif %}">
+          <i data-lucide="phone" class="w-4 h-4 shrink-0"></i>
+          <span class="nav-label whitespace-nowrap overflow-hidden transition-all duration-200">Phone Numbers</span>
+        </a>
+        {% endif %}
               {% if user.is_super_admin or user.can_graph %}
               <a href="{{ url_for('graph') }}" title="Graph Explorer" class="sb-btn w-full h-9 flex items-center rounded-xl text-xs font-semibold transition-colors {% if request.endpoint == 'graph' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white{% endif %}">
                 <i data-lucide="network" class="w-4 h-4 shrink-0"></i>
