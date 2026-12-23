@@ -1,0 +1,965 @@
+{% extends "base.html" %}
+{% block title %}Admin Panel — ATLAS{% endblock %}
+{% block content %}
+<div class="space-y-4">
+  <!-- TRINM-style Compact Header Strip -->
+  <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white/85 dark:bg-[#12151C]/85 backdrop-blur-md border border-slate-200/80 dark:border-white/[0.08] ops-reveal" style="--delay: 0ms;">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-600 dark:text-sky-400 shrink-0">
+        <i data-lucide="shield" class="w-4 h-4"></i>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase tracking-[0.16em] text-sky-600 dark:text-sky-400">Super Admin Only</div>
+        <h1 class="text-base font-bold tracking-tight text-slate-900 dark:text-white leading-tight">Admin Panel</h1>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#0B0D11]/80 border border-slate-200/80 dark:border-white/[0.08] text-xs font-semibold">
+      <a href="{{ url_for('admin', tab='members') }}" class="px-3 py-1.5 rounded-lg transition-colors {% if tab == 'members' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white{% endif %}">Team &amp; Permissions</a>
+      <a href="{{ url_for('admin', tab='import') }}" class="px-3 py-1.5 rounded-lg transition-colors {% if tab == 'import' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white{% endif %}">Import CSV</a>
+      <a href="{{ url_for('admin', tab='phones') }}" class="px-3 py-1.5 rounded-lg transition-colors {% if tab == 'phones' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white{% endif %}">Phone Import</a>
+      <a href="{{ url_for('admin', tab='audit') }}" class="px-3 py-1.5 rounded-lg transition-colors {% if tab == 'audit' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white{% endif %}">Audit Log</a>
+    </div>
+  </div>
+
+  {% if tab == 'members' %}
+    <!-- Add Member Card (with ID Card auto-fill & DB sync) -->
+    <form method="post" action="{{ url_for('admin_create_member') }}" id="create-member-form" class="glass rounded-xl p-4 sm:p-5 space-y-3 ops-reveal" style="--delay: 60ms;">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">Add New Member</h2>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Enter an ID Card number to auto-fill details from the database, or create/update the profile automatically.</p>
+        </div>
+        <button type="button" id="cm-toggle-details" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/[0.1] border border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-slate-300 transition-colors">
+          + More Details
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-end">
+        <div class="lg:col-span-3">
+          <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">ID Card</label>
+          <div class="flex gap-1.5">
+            <input name="id_card" id="cm-id-card" placeholder="e.g. A331867" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+            <button type="button" id="cm-lookup-btn" class="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/[0.1] border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 transition-colors shrink-0">Lookup</button>
+          </div>
+        </div>
+        <div class="lg:col-span-4">
+          <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Full Name *</label>
+          <input name="name" id="cm-name" required placeholder="Auto-filled from ID or enter name" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+        </div>
+        <div class="lg:col-span-3">
+          <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Username *</label>
+          <input name="username" id="cm-username" type="text" required placeholder="e.g. member2" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+        </div>
+        <div class="lg:col-span-2">
+          <button type="submit" class="w-full px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors">+ Add Member</button>
+        </div>
+      </div>
+
+      <div id="cm-lookup-status" class="hidden text-[11px] font-medium px-3 py-1.5 rounded-lg border"></div>
+
+      <div id="cm-extra-fields" class="hidden pt-3 border-t border-slate-200/70 dark:border-white/[0.06] space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Date of Birth</label>
+            <input name="date_of_birth" id="cm-dob" placeholder="e.g. Jun 8, 2003" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Gender</label>
+            <select name="gender" id="cm-gender" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500">
+              <option value="">—</option>
+              <option value="Male">Male</option>
+              <option value="Female">Female</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Blood Group</label>
+            <input name="blood_group" id="cm-blood-group" placeholder="e.g. O+" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Mobile</label>
+            <input name="mobile" id="cm-mobile" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Phone</label>
+            <input name="phone" id="cm-phone" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">E-mail</label>
+            <input name="email" id="cm-email" type="email" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+          <div class="lg:col-span-2">
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Permanent Address</label>
+            <input name="permanent_address" id="cm-permanent-address" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+          <div class="lg:col-span-2">
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Present Address</label>
+            <input name="present_address" id="cm-present-address" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Account Number</label>
+            <input name="account_number" id="cm-account-number" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">License Number</label>
+            <input name="license_number" id="cm-license-number" placeholder="e.g. A146752" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">License Categories (comma-separated)</label>
+            <input name="license_categories" id="cm-license-categories" placeholder="e.g. A0, A1, C1, C3, C4" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          </div>
+        </div>
+      </div>
+    </form>
+
+    <div class="space-y-3 ops-reveal" style="--delay: 110ms;">
+      {% for m in members %}
+      <div class="glass rounded-xl p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/80 dark:border-white/[0.08]">
+          <div>
+            <div class="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <span>{{ m.name }}</span>
+              <span class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-white/[0.08]">{{ 'Super Admin' if m.is_super_admin else 'Member' }}</span>
+            </div>
+            <div class="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">@{{ m.username }}{% if m.id_card %} · {{ m.id_card }}{% endif %}</div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button"
+              data-edit-member
+              data-action="{{ url_for('admin_edit_member', user_id=m.id) }}"
+              data-name="{{ m.name }}"
+              data-username="{{ m.username }}"
+              data-dob="{{ m.date_of_birth or '' }}"
+              data-gender="{{ m.gender or '' }}"
+              data-blood-group="{{ m.blood_group or '' }}"
+              data-permanent-address="{{ m.permanent_address or '' }}"
+              data-present-address="{{ m.present_address or '' }}"
+              data-email="{{ m.email or '' }}"
+              data-mobile="{{ m.mobile or '' }}"
+              data-phone="{{ m.phone or '' }}"
+              data-id-card="{{ m.id_card or '' }}"
+              data-account-number="{{ m.account_number or '' }}"
+              data-license-number="{{ m.license_number or '' }}"
+              data-license-categories="{{ m.license_categories or '' }}"
+              data-show-collection="{{ '1' if m.show_stat_collection else '0' }}"
+              data-show-sanitized="{{ '1' if m.show_stat_sanitized else '0' }}"
+              data-show-pending="{{ '1' if m.show_stat_pending else '0' }}"
+              data-stat-collection="{{ m.stat_collection or 0 }}"
+              data-stat-sanitized="{{ m.stat_sanitized or 0 }}"
+              data-stat-pending="{{ m.stat_pending or 0 }}"
+              class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white transition-colors inline-flex items-center gap-1.5">
+              <i data-lucide="pencil" class="w-3 h-3"></i>
+              <span>Edit Profile</span>
+            </button>
+            <form method="post" action="{{ url_for('admin_reset_password', user_id=m.id) }}">
+              <button type="submit" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/[0.1] border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 transition-colors">Reset Password</button>
+            </form>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          {% for key, label in [('can_search','Search'),('can_edit','Edit'),('can_link','Link Accounts'),('can_graph','Graph'),('can_export','Export')] %}
+            <form method="post" action="{{ url_for('admin_toggle_perm', user_id=m.id, perm=key) }}">
+              <button type="submit" {% if m.is_super_admin %}disabled{% endif %} class="px-3 py-1 rounded-lg text-[11px] font-semibold border transition-colors {% if m[key] %}bg-sky-500/15 border-sky-500/35 text-sky-700 dark:text-sky-300{% else %}bg-slate-50 dark:bg-[#0B0D11]/60 border-slate-200 dark:border-white/[0.08] text-slate-400 dark:text-slate-500{% endif %}">
+                {{ label }}: {{ 'ON' if m[key] else 'OFF' }}
+              </button>
+            </form>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <!-- Edit Member Profile Modal (No Password Editing) -->
+    <div id="edit-member-modal" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl p-6 bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] shadow-2xl space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-200/80 dark:border-white/[0.08]">
+          <div>
+            <h3 class="text-sm font-bold text-slate-900 dark:text-white">Edit Member Profile</h3>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Passwords can only be changed via Reset Password or by the user.</p>
+          </div>
+          <button type="button" id="edit-modal-close" class="text-slate-400 hover:text-slate-900 dark:hover:text-white text-xl leading-none">×</button>
+        </div>
+
+        <form id="edit-member-form" method="post" class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="sm:col-span-2">
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">ID Card</label>
+              <div class="flex gap-2">
+                <input name="id_card" id="em-id-card" placeholder="e.g. A331867" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+                <button type="button" id="em-lookup-btn" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/[0.1] border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 transition-colors shrink-0">Lookup ID</button>
+              </div>
+              <div id="em-lookup-status" class="hidden mt-1.5 text-[11px] font-medium px-3 py-1.5 rounded-lg border"></div>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Full Name *</label>
+              <input name="name" id="em-name" required class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Username *</label>
+              <input name="username" id="em-username" required class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-slate-200/70 dark:border-white/[0.06]">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Personal Details</div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Date of Birth</label>
+                <input name="date_of_birth" id="em-dob" placeholder="e.g. Jun 8, 2003" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Gender</label>
+                <select name="gender" id="em-gender" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500">
+                  <option value="">—</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Blood Group</label>
+                <input name="blood_group" id="em-blood-group" placeholder="e.g. O+" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+              </div>
+              <div class="sm:col-span-3">
+                <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Permanent Address</label>
+                <input name="permanent_address" id="em-permanent-address" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+              </div>
+              <div class="sm:col-span-3">
+                <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Present Address</label>
+                <input name="present_address" id="em-present-address" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-slate-200/70 dark:border-white/[0.06]">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Contact &amp; Documents</div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="sm:col-span-3">
+                <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">E-mail</label>
+                <input name="email" id="em-email" type="email" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Mobile</label>
+                <input name="mobile" id="em-mobile" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Phone</label>
+                <input name="phone" id="em-phone" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Account Number</label>
+                <input name="account_number" id="em-account-number" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">License Number</label>
+                <input name="license_number" id="em-license-number" placeholder="e.g. A146752" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">License Categories (comma-separated)</label>
+                <input name="license_categories" id="em-license-categories" placeholder="e.g. A0, A1, C1, C3, C4" class="w-full px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-slate-200/70 dark:border-white/[0.06]">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">Profile Stat Cards</div>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mb-2.5">Choose which stat cards appear on this user's profile page. Visible cards expand evenly to fill the full row width.</p>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] space-y-2">
+                <label class="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer">
+                  <input type="checkbox" name="show_stat_collection" id="em-show-collection" value="1" class="rounded border-slate-300 text-sky-600 focus:ring-sky-500" />
+                  <span>Collection</span>
+                </label>
+                <input type="number" min="0" name="stat_collection" id="em-stat-collection" value="0" class="w-full px-2.5 py-1.5 rounded-lg text-xs font-mono bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+              </div>
+              <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] space-y-2">
+                <label class="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer">
+                  <input type="checkbox" name="show_stat_sanitized" id="em-show-sanitized" value="1" class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
+                  <span>Sanitized</span>
+                </label>
+                <input type="number" min="0" name="stat_sanitized" id="em-stat-sanitized" value="0" class="w-full px-2.5 py-1.5 rounded-lg text-xs font-mono bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+              </div>
+              <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] space-y-2">
+                <label class="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer">
+                  <input type="checkbox" name="show_stat_pending" id="em-show-pending" value="1" class="rounded border-slate-300 text-amber-600 focus:ring-amber-500" />
+                  <span>Pending</span>
+                </label>
+                <input type="number" min="0" name="stat_pending" id="em-stat-pending" value="0" class="w-full px-2.5 py-1.5 rounded-lg text-xs font-mono bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+              </div>
+            </div>
+          </div>
+
+          <div class="flex justify-end gap-2 pt-3 border-t border-slate-200/80 dark:border-white/[0.08]">
+            <button type="button" id="edit-modal-cancel" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]">Cancel</button>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors">Save Changes</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script>
+      (function() {
+        function setStatus(el, msg, kind) {
+          if (!el) return;
+          el.classList.remove('hidden', 'bg-emerald-500/10', 'text-emerald-700', 'dark:text-emerald-300', 'border-emerald-500/25', 'bg-amber-500/10', 'text-amber-700', 'dark:text-amber-300', 'border-amber-500/25', 'bg-rose-500/10', 'text-rose-700', 'dark:text-rose-300', 'border-rose-500/25');
+          if (kind === 'found') {
+            el.classList.add('bg-emerald-500/10', 'text-emerald-700', 'dark:text-emerald-300', 'border-emerald-500/25');
+          } else if (kind === 'missing') {
+            el.classList.add('bg-amber-500/10', 'text-amber-700', 'dark:text-amber-300', 'border-amber-500/25');
+          } else {
+            el.classList.add('bg-rose-500/10', 'text-rose-700', 'dark:text-rose-300', 'border-rose-500/25');
+          }
+          el.textContent = msg;
+        }
+
+        function setGender(selectEl, val) {
+          if (!selectEl || !val) return;
+          const lower = val.trim().toLowerCase();
+          if (lower === 'male' || lower === 'm') selectEl.value = 'Male';
+          else if (lower === 'female' || lower === 'f') selectEl.value = 'Female';
+        }
+
+        async function lookupByIdCard(inputEl, statusEl, fieldMap, extraPanel) {
+          const val = (inputEl.value || '').trim();
+          if (!val) return;
+          try {
+            const res = await fetch('/api/admin/person-by-id-card?id_card=' + encodeURIComponent(val));
+            if (!res.ok) throw new Error('Lookup failed');
+            const data = await res.json();
+            if (data.found && data.person) {
+              const p = data.person;
+              if (p.id_card) inputEl.value = p.id_card;
+              if (fieldMap.name && p.name) fieldMap.name.value = p.name;
+              if (fieldMap.dob && p.date_of_birth) fieldMap.dob.value = p.date_of_birth;
+              if (fieldMap.gender && p.gender) setGender(fieldMap.gender, p.gender);
+              if (fieldMap.permanent_address && p.permanent_address) fieldMap.permanent_address.value = p.permanent_address;
+              if (fieldMap.mobile && p.mobile) fieldMap.mobile.value = p.mobile;
+              setStatus(statusEl, 'Found ' + p.name + ' (' + p.code + ') — details auto-filled from database.', 'found');
+              if (extraPanel) extraPanel.classList.remove('hidden');
+            } else {
+              setStatus(statusEl, 'ID Card not in database yet — fill in the details and a new profile will be created automatically.', 'missing');
+              if (extraPanel) extraPanel.classList.remove('hidden');
+            }
+          } catch (err) {
+            setStatus(statusEl, 'Could not look up ID Card right now.', 'error');
+          }
+        }
+
+        // Create member form wiring
+        const cmExtra = document.getElementById('cm-extra-fields');
+        const cmToggle = document.getElementById('cm-toggle-details');
+        const cmId = document.getElementById('cm-id-card');
+        const cmLookupBtn = document.getElementById('cm-lookup-btn');
+        const cmStatus = document.getElementById('cm-lookup-status');
+        if (cmToggle && cmExtra) {
+          cmToggle.addEventListener('click', () => {
+            const hidden = cmExtra.classList.toggle('hidden');
+            cmToggle.textContent = hidden ? '+ More Details' : '− Hide Details';
+          });
+        }
+        const cmFields = {
+          name: document.getElementById('cm-name'),
+          dob: document.getElementById('cm-dob'),
+          gender: document.getElementById('cm-gender'),
+          permanent_address: document.getElementById('cm-permanent-address'),
+          mobile: document.getElementById('cm-mobile')
+        };
+        if (cmLookupBtn && cmId) {
+          cmLookupBtn.addEventListener('click', () => lookupByIdCard(cmId, cmStatus, cmFields, cmExtra));
+          cmId.addEventListener('blur', () => {
+            if ((cmId.value || '').trim().length >= 4 && !(cmFields.name.value || '').trim()) {
+              lookupByIdCard(cmId, cmStatus, cmFields, cmExtra);
+            }
+          });
+        }
+
+        // Edit modal wiring
+        const modal = document.getElementById('edit-member-modal');
+        const form = document.getElementById('edit-member-form');
+        const closeBtn = document.getElementById('edit-modal-close');
+        const cancelBtn = document.getElementById('edit-modal-cancel');
+        const emId = document.getElementById('em-id-card');
+        const emLookupBtn = document.getElementById('em-lookup-btn');
+        const emStatus = document.getElementById('em-lookup-status');
+        if (!modal || !form) return;
+
+        const emFields = {
+          name: document.getElementById('em-name'),
+          dob: document.getElementById('em-dob'),
+          gender: document.getElementById('em-gender'),
+          permanent_address: document.getElementById('em-permanent-address'),
+          mobile: document.getElementById('em-mobile')
+        };
+
+        if (emLookupBtn && emId) {
+          emLookupBtn.addEventListener('click', () => lookupByIdCard(emId, emStatus, emFields, null));
+        }
+
+        function close() { modal.classList.add('hidden'); }
+        if (closeBtn) closeBtn.addEventListener('click', close);
+        if (cancelBtn) cancelBtn.addEventListener('click', close);
+        modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && !modal.classList.contains('hidden')) close();
+        });
+
+        document.querySelectorAll('[data-edit-member]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            form.action = btn.dataset.action || '';
+            if (emStatus) emStatus.classList.add('hidden');
+            document.getElementById('em-name').value = btn.dataset.name || '';
+            document.getElementById('em-username').value = btn.dataset.username || '';
+            document.getElementById('em-dob').value = btn.dataset.dob || '';
+            document.getElementById('em-gender').value = btn.dataset.gender || '';
+            document.getElementById('em-blood-group').value = btn.dataset.bloodGroup || '';
+            document.getElementById('em-permanent-address').value = btn.dataset.permanentAddress || '';
+            document.getElementById('em-present-address').value = btn.dataset.presentAddress || '';
+            document.getElementById('em-email').value = btn.dataset.email || '';
+            document.getElementById('em-mobile').value = btn.dataset.mobile || '';
+            document.getElementById('em-phone').value = btn.dataset.phone || '';
+            document.getElementById('em-id-card').value = btn.dataset.idCard || '';
+            document.getElementById('em-account-number').value = btn.dataset.accountNumber || '';
+            document.getElementById('em-license-number').value = btn.dataset.licenseNumber || '';
+            document.getElementById('em-license-categories').value = btn.dataset.licenseCategories || '';
+            document.getElementById('em-show-collection').checked = btn.dataset.showCollection !== '0';
+            document.getElementById('em-show-sanitized').checked = btn.dataset.showSanitized !== '0';
+            document.getElementById('em-show-pending').checked = btn.dataset.showPending !== '0';
+            document.getElementById('em-stat-collection').value = btn.dataset.statCollection || '0';
+            document.getElementById('em-stat-sanitized').value = btn.dataset.statSanitized || '0';
+            document.getElementById('em-stat-pending').value = btn.dataset.statPending || '0';
+            modal.classList.remove('hidden');
+          });
+        });
+      })();
+    </script>
+
+  {% elif tab == 'devices' %}
+    <div class="glass rounded-xl p-5 space-y-3 ops-reveal" style="--delay: 60ms;">
+      {% for d in devices %}
+      <div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/70 dark:border-white/[0.06] text-xs">
+        <div>
+          <div class="text-slate-900 dark:text-slate-100 font-semibold">{{ d.device_label }}</div>
+          <div class="text-slate-500 dark:text-slate-400 mt-0.5">{{ d.user.name }} · Status: <span class="uppercase font-mono font-semibold">{{ d.status }}</span></div>
+        </div>
+        {% if d.status == 'pending' %}
+        <div class="flex gap-2">
+          <form method="post" action="{{ url_for('admin_device_action', device_id=d.id, action='approved') }}">
+            <button type="submit" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition-colors">Approve</button>
+          </form>
+          <form method="post" action="{{ url_for('admin_device_action', device_id=d.id, action='rejected') }}">
+            <button type="submit" class="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-white/[0.06] border border-slate-300 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 font-semibold transition-colors">Reject</button>
+          </form>
+        </div>
+        {% endif %}
+      </div>
+      {% else %}
+        <p class="text-xs text-slate-500 dark:text-slate-400">No devices registered yet.</p>
+      {% endfor %}
+    </div>
+
+  {% elif tab == 'phones' %}
+    <div class="space-y-4 ops-reveal" style="--delay: 60ms;">
+      <div class="glass rounded-xl p-6 space-y-4">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900 dark:text-white">Import &amp; Link Phone Numbers (Excel / CSV)</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Upload an <strong>.xlsx</strong>, <strong>.xls</strong>, or <strong>.csv</strong> file with names and phone numbers. Exact name matches ask for your manual approval to merge. Rows without an exact match let you search the database by name and pick the right person.
+          </p>
+        </div>
+
+        <div class="p-4 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-dashed border-slate-300 dark:border-white/[0.12] space-y-3">
+          <input id="pi-file-input" type="file" accept=".xlsx,.xls,.csv" class="block w-full text-xs text-slate-600 dark:text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-sky-600 file:text-white hover:file:bg-sky-500 cursor-pointer" />
+          <div id="pi-mapper" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-2 border-t border-slate-200/70 dark:border-white/[0.06]">
+            <div>
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Name Column</label>
+              <select id="pi-col-name" class="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"></select>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Phone Column</label>
+              <select id="pi-col-phone" class="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"></select>
+            </div>
+            <button id="pi-match-btn" type="button" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors">Check Matches in DB</button>
+          </div>
+          <div id="pi-status" class="hidden text-xs font-medium text-slate-600 dark:text-slate-300"></div>
+        </div>
+      </div>
+
+      <!-- Review Queue -->
+      <div id="pi-review-wrap" class="hidden glass rounded-xl p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200/80 dark:border-white/[0.08]">
+          <div class="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+            <button type="button" data-pi-filter="all" class="pi-filter-btn px-3 py-1 rounded-lg bg-sky-600 text-white">All (<span id="pi-cnt-all">0</span>)</button>
+            <button type="button" data-pi-filter="exact" class="pi-filter-btn px-3 py-1 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300">Exact Matches (<span id="pi-cnt-exact">0</span>)</button>
+            <button type="button" data-pi-filter="unmatched" class="pi-filter-btn px-3 py-1 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300">Needs Search (<span id="pi-cnt-unmatched">0</span>)</button>
+            <button type="button" data-pi-filter="done" class="pi-filter-btn px-3 py-1 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300">Done (<span id="pi-cnt-done">0</span>)</button>
+          </div>
+        </div>
+
+        <div id="pi-rows" class="space-y-3"></div>
+      </div>
+    </div>
+
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+    <script>
+      (function() {
+        const fileInput = document.getElementById('pi-file-input');
+        const mapper = document.getElementById('pi-mapper');
+        const colNameSel = document.getElementById('pi-col-name');
+        const colPhoneSel = document.getElementById('pi-col-phone');
+        const matchBtn = document.getElementById('pi-match-btn');
+        const statusEl = document.getElementById('pi-status');
+        const reviewWrap = document.getElementById('pi-review-wrap');
+        const rowsContainer = document.getElementById('pi-rows');
+
+        let parsedRows = [];
+        let headers = [];
+        let queue = [];
+        let activeFilter = 'all';
+
+        function esc(str) {
+          return String(str || '').replace(/[&<>"']/g, c => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+          }[c]));
+        }
+
+        function showStatus(msg) {
+          statusEl.classList.remove('hidden');
+          statusEl.textContent = msg;
+        }
+
+        function guessCol(hdrs, keywords) {
+          for (const kw of keywords) {
+            const found = hdrs.find(h => h.toLowerCase().includes(kw));
+            if (found) return found;
+          }
+          return hdrs[0] || '';
+        }
+
+        fileInput.addEventListener('change', async () => {
+          const file = fileInput.files[0];
+          if (!file) return;
+          if (typeof XLSX === 'undefined') {
+            showStatus('Spreadsheet reader failed to load. Check your internet connection and refresh.');
+            return;
+          }
+          showStatus('Reading spreadsheet in your browser...');
+          try {
+            const buf = await file.arrayBuffer();
+            const wb = XLSX.read(buf, { type: 'array' });
+            const ws = wb.Sheets[wb.SheetNames[0]];
+            parsedRows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+            if (!parsedRows.length) {
+              showStatus('The spreadsheet appears to be empty.');
+              mapper.classList.add('hidden');
+              return;
+            }
+            headers = Object.keys(parsedRows[0]);
+            const nameGuess = guessCol(headers, ['full name', 'name', 'person']);
+            const phoneGuess = guessCol(headers, ['phone', 'mobile', 'number', 'contact', 'tel']);
+
+            colNameSel.innerHTML = headers.map(h => `<option value="${esc(h)}"${h === nameGuess ? ' selected' : ''}>${esc(h)}</option>`).join('');
+            colPhoneSel.innerHTML = headers.map(h => `<option value="${esc(h)}"${h === phoneGuess ? ' selected' : ''}>${esc(h)}</option>`).join('');
+            mapper.classList.remove('hidden');
+            showStatus(`Loaded ${parsedRows.length} rows. Confirm columns and click "Check Matches in DB".`);
+          } catch (err) {
+            showStatus('Could not read file: ' + err.message);
+          }
+        });
+
+        function updateCounts() {
+          const exact = queue.filter(it => !it.done && it.matches.length > 0).length;
+          const unmatched = queue.filter(it => !it.done && it.matches.length === 0).length;
+          const done = queue.filter(it => it.done).length;
+          document.getElementById('pi-cnt-all').textContent = queue.length;
+          document.getElementById('pi-cnt-exact').textContent = exact;
+          document.getElementById('pi-cnt-unmatched').textContent = unmatched;
+          document.getElementById('pi-cnt-done').textContent = done;
+        }
+
+        function renderQueue() {
+          updateCounts();
+          const filtered = queue.filter(it => {
+            if (activeFilter === 'exact') return !it.done && it.matches.length > 0;
+            if (activeFilter === 'unmatched') return !it.done && it.matches.length === 0;
+            if (activeFilter === 'done') return it.done;
+            return true;
+          });
+
+          if (!filtered.length) {
+            rowsContainer.innerHTML = '<div class="text-xs text-slate-500 text-center py-6">No rows in this view.</div>';
+            return;
+          }
+
+          rowsContainer.innerHTML = filtered.map(it => {
+            if (it.done) {
+              return `
+                <div class="p-3.5 rounded-xl bg-slate-50/70 dark:bg-[#0B0D11]/50 border border-slate-200/70 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-xs opacity-75">
+                  <div>
+                    <span class="font-semibold text-slate-900 dark:text-white">${esc(it.name)}</span>
+                    <span class="font-mono text-slate-500 ml-2">${esc(it.phone)}</span>
+                  </div>
+                  <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${it.doneKind === 'merged' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-slate-200/80 dark:bg-white/[0.08] text-slate-500'}">${esc(it.doneLabel)}</span>
+                </div>`;
+            }
+
+            const hasExact = it.matches.length > 0;
+            const badge = hasExact
+              ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">${it.matches.length === 1 ? 'Exact Match' : it.matches.length + ' Exact Matches'}</span>`
+              : `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25">No Exact Match</span>`;
+
+            const matchesHtml = hasExact
+              ? it.matches.map(m => `
+                  <div class="p-2.5 rounded-lg bg-white dark:bg-[#12151C] border border-slate-200/80 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="min-w-0">
+                      <div class="font-semibold text-slate-900 dark:text-white">${esc(m.name)} <span class="font-mono text-[10px] text-slate-500">${esc(m.code)}${m.id_card ? ' · ' + esc(m.id_card) : ''}</span></div>
+                      <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${esc(m.address || 'No address')}${m.phone ? ' · Current: ' + esc(m.phone) : ''}</div>
+                    </div>
+                    ${m.already_has_phone
+                      ? '<span class="px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase bg-sky-500/15 text-sky-700 dark:text-sky-300">Already Linked</span>'
+                      : `<button type="button" data-pi-merge="${it.idx}" data-person-id="${m.id}" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition-colors">Approve &amp; Merge</button>`}
+                  </div>`).join('')
+              : '';
+
+            return `
+              <div class="p-4 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/80 dark:border-white/[0.08] space-y-3" data-pi-card="${it.idx}">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2 min-w-0">
+                    <span class="text-sm font-bold text-slate-900 dark:text-white">${esc(it.name)}</span>
+                    <span class="px-2 py-0.5 rounded-md font-mono text-xs bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] text-sky-700 dark:text-sky-300">${esc(it.phone)}</span>
+                    ${badge}
+                  </div>
+                  <button type="button" data-pi-skip="${it.idx}" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/[0.08]">Skip</button>
+                </div>
+                ${matchesHtml ? `<div class="space-y-1.5">${matchesHtml}</div>` : ''}
+                <div class="space-y-2 pt-1">
+                  <div class="flex gap-2">
+                    <input type="text" data-pi-search-input="${it.idx}" value="${esc(hasExact ? '' : it.name)}" placeholder="Search database by name, ID card, house, or island..." class="w-full px-3 py-1.5 rounded-lg text-xs bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+                    <button type="button" data-pi-search-btn="${it.idx}" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-200/80 dark:bg-white/[0.08] hover:bg-slate-300 dark:hover:bg-white/[0.12] text-slate-800 dark:text-slate-100 shrink-0">Search DB</button>
+                  </div>
+                  <div id="pi-search-results-${it.idx}" class="space-y-1.5"></div>
+                </div>
+              </div>`;
+          }).join('');
+        }
+
+        document.querySelectorAll('.pi-filter-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            activeFilter = btn.dataset.piFilter;
+            document.querySelectorAll('.pi-filter-btn').forEach(b => {
+              b.className = b === btn
+                ? 'pi-filter-btn px-3 py-1 rounded-lg bg-sky-600 text-white'
+                : 'pi-filter-btn px-3 py-1 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300';
+            });
+            renderQueue();
+          });
+        });
+
+        matchBtn.addEventListener('click', async () => {
+          const nk = colNameSel.value;
+          const pk = colPhoneSel.value;
+          const clean = parsedRows
+            .map(r => ({ name: String(r[nk] || '').trim(), phone: String(r[pk] || '').trim() }))
+            .filter(r => r.name && r.phone);
+
+          if (!clean.length) {
+            showStatus('No valid name + phone rows found with the selected columns.');
+            return;
+          }
+
+          matchBtn.disabled = true;
+          queue = [];
+          reviewWrap.classList.remove('hidden');
+          const batchSize = 50;
+          try {
+            for (let i = 0; i < clean.length; i += batchSize) {
+              const slice = clean.slice(i, i + batchSize);
+              showStatus(`Cross-checking ${Math.min(i + batchSize, clean.length)} / ${clean.length} rows against database...`);
+              const res = await fetch('/api/admin/phone-import/match', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ rows: slice })
+              });
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              const data = await res.json();
+              (data.results || []).forEach(r => {
+                queue.push({
+                  idx: queue.length,
+                  name: r.name,
+                  phone: r.phone,
+                  matches: r.matches || [],
+                  done: false,
+                  doneKind: '',
+                  doneLabel: ''
+                });
+              });
+            }
+            showStatus(`Checked ${queue.length} rows. Review exact matches and search unmatched names below.`);
+            renderQueue();
+          } catch (err) {
+            showStatus('Error checking matches: ' + err.message);
+          } finally {
+            matchBtn.disabled = false;
+          }
+        });
+
+        rowsContainer.addEventListener('click', async (e) => {
+          const skipBtn = e.target.closest('[data-pi-skip]');
+          if (skipBtn) {
+            const it = queue[Number(skipBtn.dataset.piSkip)];
+            if (it) { it.done = true; it.doneKind = 'skipped'; it.doneLabel = 'Skipped'; renderQueue(); }
+            return;
+          }
+
+          const mergeBtn = e.target.closest('[data-pi-merge]');
+          if (mergeBtn) {
+            const idx = Number(mergeBtn.dataset.piMerge);
+            const personId = Number(mergeBtn.dataset.personId);
+            const it = queue[idx];
+            if (!it) return;
+            mergeBtn.disabled = true;
+            mergeBtn.textContent = 'Merging...';
+            try {
+              const res = await fetch('/api/admin/phone-import/merge', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ person_id: personId, phone: it.phone, label: 'Mobile' })
+              });
+              const data = await res.json();
+              if (!res.ok || !data.ok) throw new Error(data.error || 'Merge failed');
+              it.done = true;
+              it.doneKind = 'merged';
+              it.doneLabel = data.duplicate ? `Already on ${data.person_name}` : `Merged → ${data.person_name}`;
+              renderQueue();
+            } catch (err) {
+              mergeBtn.disabled = false;
+              mergeBtn.textContent = 'Approve & Merge';
+              alert('Could not merge: ' + err.message);
+            }
+            return;
+          }
+
+          const searchBtn = e.target.closest('[data-pi-search-btn]');
+          if (searchBtn) {
+            const idx = Number(searchBtn.dataset.piSearchBtn);
+            const inp = rowsContainer.querySelector(`[data-pi-search-input="${idx}"]`);
+            const box = document.getElementById(`pi-search-results-${idx}`);
+            const q = (inp ? inp.value : '').trim();
+            if (q.length < 2) {
+              box.innerHTML = '<div class="text-[11px] text-amber-600 dark:text-amber-400">Type at least 2 characters to search.</div>';
+              return;
+            }
+            box.innerHTML = '<div class="text-[11px] text-slate-500">Searching database...</div>';
+            try {
+              const res = await fetch('/api/admin/phone-import/search?q=' + encodeURIComponent(q));
+              const data = await res.json();
+              const list = data.results || [];
+              if (!list.length) {
+                box.innerHTML = '<div class="text-[11px] text-slate-500">No people found for that search.</div>';
+                return;
+              }
+              box.innerHTML = list.map(m => `
+                <div class="p-2.5 rounded-lg bg-white dark:bg-[#12151C] border border-slate-200/80 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div class="min-w-0">
+                    <div class="font-semibold text-slate-900 dark:text-white">${esc(m.name)} <span class="font-mono text-[10px] text-slate-500">${esc(m.code)}${m.id_card ? ' · ' + esc(m.id_card) : ''}</span></div>
+                    <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${esc(m.address || 'No address')}${m.phone ? ' · Current: ' + esc(m.phone) : ''}</div>
+                  </div>
+                  <button type="button" data-pi-merge="${idx}" data-person-id="${m.id}" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold transition-colors">Link Phone</button>
+                </div>`).join('');
+            } catch (err) {
+              box.innerHTML = '<div class="text-[11px] text-rose-500">Search failed.</div>';
+            }
+          }
+        });
+      })();
+    </script>
+
+  {% elif tab == 'import' %}
+    <div class="glass rounded-xl p-6 space-y-4 ops-reveal" style="--delay: 60ms;">
+      <div>
+        <h2 class="text-sm font-bold text-slate-900 dark:text-white">Browser CSV Importer (No Software Needed)</h2>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+          Your browser reads the file locally and sends it straight to your private Neon database in small batches (250 rows at a time), so Render won't time out and the CSV never touches GitHub. Re-running safely skips duplicate IDs.
+        </p>
+      </div>
+
+      <div class="p-4 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-dashed border-slate-300 dark:border-white/[0.12] space-y-3">
+        <input id="csv-file-input" type="file" accept=".csv,.tsv,.txt" class="block w-full text-xs text-slate-600 dark:text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-sky-600 file:text-white hover:file:bg-sky-500 cursor-pointer" />
+        <div class="flex flex-wrap gap-2">
+          <button id="csv-start-btn" type="button" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white disabled:opacity-50 transition-colors" disabled>Start Import</button>
+          <button id="csv-stop-btn" type="button" class="hidden px-4 py-2 rounded-xl bg-slate-200 dark:bg-white/[0.06] hover:bg-slate-300 dark:hover:bg-white/[0.1] border border-slate-300 dark:border-white/[0.1] text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors">Pause / Stop</button>
+        </div>
+      </div>
+
+      <div id="csv-progress-wrap" class="hidden space-y-2">
+        <div class="flex items-center justify-between text-xs font-mono text-slate-700 dark:text-slate-300">
+          <span id="csv-status-text">Preparing...</span>
+          <span id="csv-pct-text">0%</span>
+        </div>
+        <div class="w-full h-2.5 rounded-full bg-slate-200 dark:bg-white/[0.08] overflow-hidden">
+          <div id="csv-progress-bar" class="h-full bg-sky-500 transition-all duration-150" style="width: 0%"></div>
+        </div>
+        <p class="text-[11px] text-slate-500 dark:text-slate-400">Keep this browser tab open until it reaches 100%.</p>
+      </div>
+    </div>
+
+    <script>
+      const fileInput = document.getElementById('csv-file-input');
+      const startBtn = document.getElementById('csv-start-btn');
+      const stopBtn = document.getElementById('csv-stop-btn');
+      const wrap = document.getElementById('csv-progress-wrap');
+      const statusText = document.getElementById('csv-status-text');
+      const pctText = document.getElementById('csv-pct-text');
+      const bar = document.getElementById('csv-progress-bar');
+
+      let stopFlag = false;
+
+      fileInput.addEventListener('change', () => {
+        startBtn.disabled = !fileInput.files.length;
+      });
+
+      stopBtn.addEventListener('click', () => {
+        stopFlag = true;
+        statusText.textContent = 'Stopping after current batch...';
+      });
+
+      function parseDelimitedLine(line, delim) {
+        const out = [];
+        let cur = '';
+        let inQuotes = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+              cur += '"';
+              i++;
+            } else {
+              inQuotes = !inQuotes;
+            }
+          } else if (ch === delim && !inQuotes) {
+            out.push(cur);
+            cur = '';
+          } else {
+            cur += ch;
+          }
+        }
+        out.push(cur);
+        return out;
+      }
+
+      startBtn.addEventListener('click', async () => {
+        const file = fileInput.files[0];
+        if (!file) return;
+
+        stopFlag = false;
+        startBtn.disabled = true;
+        stopBtn.classList.remove('hidden');
+        wrap.classList.remove('hidden');
+        statusText.textContent = 'Reading CSV file in your browser...';
+        bar.style.width = '0%';
+        pctText.textContent = '0%';
+
+        try {
+          const text = await file.text();
+          const cleanText = text.replace(/^\uFEFF/, '');
+          const lines = cleanText.split(/\r?\n/).filter(l => l.trim().length > 0);
+          if (lines.length < 2) {
+            statusText.textContent = 'File looks empty or has no data rows.';
+            startBtn.disabled = false;
+            stopBtn.classList.add('hidden');
+            return;
+          }
+
+          const first = lines[0];
+          const delim = (first.split('\t').length > first.split(',').length) ? '\t' : ',';
+          const headers = parseDelimitedLine(first, delim).map(h => h.trim().toLowerCase());
+          const totalRows = lines.length - 1;
+          const batchSize = 250;
+          let processed = 0;
+
+          for (let start = 1; start < lines.length; start += batchSize) {
+            if (stopFlag) {
+              statusText.textContent = `Paused at ${processed.toLocaleString()} / ${totalRows.toLocaleString()} rows. You can re-run later—duplicates are skipped.`;
+              break;
+            }
+            const end = Math.min(start + batchSize, lines.length);
+            const batch = [];
+            for (let i = start; i < end; i++) {
+              const vals = parseDelimitedLine(lines[i], delim);
+              const obj = {};
+              for (let c = 0; c < headers.length; c++) {
+                obj[headers[c]] = vals[c] !== undefined ? vals[c] : '';
+              }
+              batch.push(obj);
+            }
+
+            const res = await fetch('/admin/import-batch', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ rows: batch })
+            });
+            if (!res.ok) {
+              throw new Error(`Server returned HTTP ${res.status} on batch starting at row ${start}`);
+            }
+
+            processed += batch.length;
+            const pct = Math.round((processed / totalRows) * 100);
+            bar.style.width = `${pct}%`;
+            pctText.textContent = `${pct}%`;
+            statusText.textContent = `Imported ${processed.toLocaleString()} / ${totalRows.toLocaleString()} rows...`;
+          }
+
+          if (!stopFlag) {
+            await fetch('/admin/import-done', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ total: processed })
+            });
+            statusText.textContent = `Done! Processed ${processed.toLocaleString()} rows into Neon.`;
+          }
+        } catch (err) {
+          statusText.textContent = `Error: ${err.message}. You can retry—already imported rows will be skipped.`;
+        } finally {
+          startBtn.disabled = false;
+          stopBtn.classList.add('hidden');
+        }
+      });
+    </script>
+
+  {% else %}
+    <div class="glass rounded-xl p-5 space-y-3 ops-reveal" style="--delay: 60ms;">
+      <div class="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+        {% for cat in ['all','auth','search','edit','admin','device'] %}
+          <a href="{{ url_for('admin', tab='audit', af=cat) }}" class="px-2.5 py-1 rounded-lg capitalize transition-colors {% if af == cat %}bg-sky-600 text-white{% else %}bg-slate-100 dark:bg-white/[0.05] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/[0.1]{% endif %}">{{ cat }}</a>
+        {% endfor %}
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs border-collapse">
+          <thead>
+            <tr class="border-b border-slate-200/80 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 uppercase text-[10px] tracking-wider">
+              <th class="py-2 pr-3">Time</th>
+              <th class="py-2 pr-3">Member</th>
+              <th class="py-2 pr-3">Type</th>
+              <th class="py-2">Action</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-200/60 dark:divide-white/[0.06]">
+            {% for l in logs %}
+            <tr class="hover:bg-slate-50/70 dark:hover:bg-white/[0.02] transition-colors">
+              <td class="py-2.5 pr-3 font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">{{ l.created_at.strftime('%Y-%m-%d %H:%M') if l.created_at else '' }}</td>
+              <td class="py-2.5 pr-3 text-slate-900 dark:text-slate-200 font-medium whitespace-nowrap">{{ l.actor_name }}</td>
+              <td class="py-2.5 pr-3 uppercase font-mono text-[10px] text-sky-600 dark:text-sky-400">{{ l.category }}</td>
+              <td class="py-2.5 text-slate-700 dark:text-slate-200">{{ l.action }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="py-4 text-slate-500">No matching logs.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

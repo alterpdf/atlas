@@ -1,0 +1,128 @@
+{% extends "person_base.html" %}
+{% block profile_content %}
+<div class="glass rounded-xl p-5 sm:p-6 space-y-5 ops-reveal" style="--delay: 80ms;">
+  <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200/80 dark:border-white/[0.08]">
+    <div>
+      <h2 class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">Phone Numbers</h2>
+      <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Track multiple numbers, labels, and the primary contact line for {{ selected.name }}.</p>
+    </div>
+    <span class="px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+      {{ counts.phones }} Total
+    </span>
+  </div>
+
+  <div class="space-y-2.5">
+    {% if legacy_phone %}
+    <div class="p-3.5 rounded-xl bg-amber-500/[0.06] dark:bg-amber-500/[0.07] border border-amber-500/30 flex flex-wrap items-center justify-between gap-3">
+      <div class="space-y-1 min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">Record Field</span>
+          <a href="tel:{{ legacy_phone }}" class="text-sm font-mono font-bold text-slate-900 dark:text-white hover:text-sky-500 transition-colors">{{ legacy_phone }}</a>
+        </div>
+        <div class="text-[11px] text-slate-500 dark:text-slate-400">Imported directly on the person record.</div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button type="button" data-copy-phone="{{ legacy_phone }}" class="px-2.5 py-1.5 rounded-lg bg-white dark:bg-white/[0.05] text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-white/[0.1] hover:border-sky-500/40 transition-colors inline-flex items-center gap-1">
+          <i data-lucide="copy" class="w-3 h-3"></i>
+          <span>Copy</span>
+        </button>
+        {% if user.is_super_admin or user.can_edit %}
+        <form method="post" action="{{ url_for('add_phone', person_id=selected.id) }}">
+          <input type="hidden" name="phone_number" value="{{ legacy_phone }}" />
+          <input type="hidden" name="label" value="Mobile" />
+          <input type="hidden" name="note" value="Promoted from imported record" />
+          <input type="hidden" name="is_primary" value="1" />
+          <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors">+ Save to List</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+
+    {% for ph in selected.phones %}
+    <div class="p-3.5 rounded-xl bg-slate-50/90 dark:bg-[#0B0D11]/60 border {% if ph.is_primary %}border-emerald-500/40{% else %}border-slate-200/70 dark:border-white/[0.06]{% endif %} flex flex-wrap items-center justify-between gap-3">
+      <div class="space-y-1 min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/20">{{ ph.label }}</span>
+          {% if ph.is_primary %}
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+            <i data-lucide="star" class="w-2.5 h-2.5 fill-current"></i>
+            Primary
+          </span>
+          {% endif %}
+          <a href="tel:{{ ph.phone_number }}" class="text-sm font-mono font-bold text-slate-900 dark:text-white hover:text-sky-500 transition-colors">{{ ph.phone_number }}</a>
+        </div>
+        <div class="text-[11px] text-slate-500 dark:text-slate-400">
+          {% if ph.note %}{{ ph.note }} · {% endif %}Added by {{ ph.added_by }}
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button type="button" data-copy-phone="{{ ph.phone_number }}" class="px-2.5 py-1.5 rounded-lg bg-white dark:bg-white/[0.05] text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-white/[0.1] hover:border-sky-500/40 transition-colors inline-flex items-center gap-1">
+          <i data-lucide="copy" class="w-3 h-3"></i>
+          <span>Copy</span>
+        </button>
+        {% if user.is_super_admin or user.can_edit %}
+          {% if not ph.is_primary %}
+          <form method="post" action="{{ url_for('set_primary_phone', person_id=selected.id, phone_id=ph.id) }}">
+            <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-white dark:bg-white/[0.05] text-xs font-medium text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/10 transition-colors">Make Primary</button>
+          </form>
+          {% endif %}
+          <form method="post" action="{{ url_for('remove_phone', person_id=selected.id, phone_id=ph.id) }}">
+            <button type="submit" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-300 hover:bg-rose-500/15 border border-rose-500/30 transition-colors">Remove</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+    {% else %}
+      {% if not legacy_phone %}
+      <div class="p-6 rounded-xl bg-slate-50/60 dark:bg-[#0B0D11]/40 border border-dashed border-slate-300 dark:border-white/[0.12] text-xs text-slate-500 dark:text-slate-400 text-center">
+        No phone numbers linked yet.
+      </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+
+  {% if user.is_super_admin or user.can_edit %}
+  <form method="post" action="{{ url_for('add_phone', person_id=selected.id) }}" class="pt-4 border-t border-slate-200/80 dark:border-white/[0.08] space-y-3">
+    <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Add Phone Number</div>
+    <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+      <input name="phone_number" required placeholder="+960 7XXXXXX" class="sm:col-span-4 px-3 py-2 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+      <select name="label" class="sm:col-span-2 px-2.5 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500">
+        <option>Mobile</option>
+        <option>Home</option>
+        <option>Work</option>
+        <option>WhatsApp</option>
+        <option>Viber</option>
+        <option>Other</option>
+      </select>
+      <input name="note" placeholder="Optional note (e.g. SIM owner, carrier)" class="sm:col-span-4 px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+      <button type="submit" class="sm:col-span-2 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors">Add Number</button>
+    </div>
+    <label class="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+      <input type="checkbox" name="is_primary" value="1" />
+      <span>Set as primary contact number</span>
+    </label>
+  </form>
+  {% endif %}
+</div>
+
+<script>
+  (function() {
+    document.querySelectorAll('[data-copy-phone]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const val = btn.dataset.copyPhone || '';
+        try {
+          await navigator.clipboard.writeText(val);
+          const span = btn.querySelector('span');
+          if (span) {
+            const orig = span.textContent;
+            span.textContent = 'Copied!';
+            setTimeout(() => { span.textContent = orig; }, 1200);
+          }
+        } catch (e) {}
+      });
+    });
+  })();
+</script>
+{% endblock %}
