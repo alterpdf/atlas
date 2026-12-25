@@ -258,7 +258,7 @@
 
         <!-- Expandable Search Accordion (matches TRINM) -->
         <div class="space-y-1">
-          <button id="side-nav-search" type="button" title="Search People & Graph" aria-expanded="{{ 'true' if request.endpoint in ('people', 'graph', 'person_profile', 'person_family', 'person_phones', 'person_socials') else 'false' }}" class="sb-btn w-full h-10 flex items-center rounded-xl text-xs font-semibold transition-colors {% if request.endpoint in ('people', 'graph', 'person_profile', 'person_family', 'person_phones', 'person_socials') %}bg-sky-500/15 text-sky-600 dark:text-sky-400{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white{% endif %}">
+          <button id="side-nav-search" type="button" title="Search People & Graph" aria-expanded="{{ 'true' if request.endpoint in ('people', 'phones_page', 'graph', 'person_profile', 'person_family', 'person_phones', 'person_socials') else 'false' }}" class="sb-btn w-full h-10 flex items-center rounded-xl text-xs font-semibold transition-colors {% if request.endpoint in ('people', 'graph', 'person_profile', 'person_family', 'person_phones', 'person_socials') %}bg-sky-500/15 text-sky-600 dark:text-sky-400{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white{% endif %}">
             <i data-lucide="search" class="w-4 h-4 shrink-0"></i>
             <span class="sb-label">Search</span>
             <i data-lucide="chevron-down" class="sb-label sb-search-chevron w-3.5 h-3.5 ml-auto shrink-0 transition-transform duration-200"></i>
@@ -272,13 +272,7 @@
               </a>
               {% endif %}
               {% if user.is_super_admin or user.can_phones %}
-              <a href="{{ url_for('phones_page') }}" title="Phone Numbers" class="sb-btn w-full h-9 flex items-center rounded-xl text-xs font-semibold transition-colors {% if request.endpoint == 'phones_page' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white{% endif %}
-              {% if user.is_super_admin or user.can_sanitize %}
-              <a href="{{ url_for('sanitization_page') }}" title="Sanitization Queue" class="sb-btn w-full h-9 flex items-center rounded-xl text-xs font-semibold transition-colors {% if request.endpoint == 'sanitization_page' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white{% endif %}">
-                <i data-lucide="shield-check" class="w-4 h-4 shrink-0"></i>
-                <span class="sb-label">Sanitization</span>
-              </a>
-              {% endif %}">
+              <a href="{{ url_for('phones_page') }}" title="Phone Numbers" class="sb-btn w-full h-9 flex items-center rounded-xl text-xs font-semibold transition-colors {% if request.endpoint == 'phones_page' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white{% endif %}">
                 <i data-lucide="phone" class="w-4 h-4 shrink-0"></i>
                 <span class="sb-label">Phone Numbers</span>
               </a>
@@ -292,6 +286,13 @@
             </div>
           </div>
         </div>
+
+        {% if user.is_super_admin or user.can_sanitize %}
+        <a href="{{ url_for('sanitization_page') }}" title="Sanitization Queue" class="sb-btn w-full h-10 flex items-center rounded-xl text-xs font-semibold transition-colors {% if request.endpoint == 'sanitization_page' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white{% endif %}">
+          <i data-lucide="shield-check" class="w-4 h-4 shrink-0"></i>
+          <span class="sb-label">Sanitization</span>
+        </a>
+        {% endif %}
 
         {% if user.is_super_admin %}
         <a href="{{ url_for('admin') }}" title="Admin Panel" class="sb-btn w-full h-10 flex items-center rounded-xl text-xs font-semibold transition-colors relative {% if request.endpoint == 'admin' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white{% endif %}">
