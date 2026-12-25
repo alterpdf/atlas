@@ -83,6 +83,7 @@ class User(Base):
     can_graph = Column(Boolean, default=True, nullable=False)
     can_export = Column(Boolean, default=False, nullable=False)
     can_phones = Column(Boolean, default=False, nullable=False)
+    can_sanitize = Column(Boolean, default=False, nullable=False)
     role_title = Column(String(120), default="", nullable=False)
     badge_number = Column(String(40), default="", nullable=False)
     date_of_birth = Column(String(40), default="", nullable=False)
@@ -203,6 +204,10 @@ class PersonPhone(Base):
     label = Column(String(40), default="Mobile", nullable=False)
     is_primary = Column(Boolean, default=False, nullable=False)
     note = Column(String(255), default="", nullable=False)
+    phone_digits = Column(String(40), default="", nullable=False, index=True)
+    status = Column(String(20), default="verified", nullable=False, index=True)  # verified / pending / rejected
+    submitted_by_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    sanitized_by_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     added_by = Column(String(120), default="Super Admin", nullable=False)
     created_at = Column(DateTime, default=utcnow)
 
@@ -315,10 +320,29 @@ def run_light_migrations():
                 ("stat_sanitized", "INTEGER DEFAULT 0"),
                 ("stat_pending", "INTEGER DEFAULT 0"),
                 ("can_phones", "BOOLEAN DEFAULT FALSE"),
+                ("can_sanitize", "BOOLEAN DEFAULT FALSE"),
             ]
             for col, coltype in user_add_cols:
                 if col not in ucols:
                     conn.execute(text(f"ALTER TABLE users ADD COLUMN {col} {coltype}"))
+
+    if "person_phones" in tables:
+        ppcols = {c["name"] for c in inspector.get_columns("person_phones")}
+        pp_add = [
+            ("phone_digits", "VARCHAR(40) DEFAULT ''"),
+            ("status", "VARCHAR(20) DEFAULT 'verified'"),
+            ("submitted_by_id", "INTEGER"),
+            ("sanitized_by_id", "INTEGER"),
+        ]
+        with engine.begin() as conn:
+            for col, coltype in pp_add:
+                if col not in ppcols:
+                    conn.execute(text(f"ALTER TABLE person_phones ADD COLUMN {col} {coltype}"))
+            if "status" not in ppcols:
+                try:
+                    conn.execute(text("UPDATE person_phones SET status = 'verified' WHERE status IS NULL OR status = ''"))
+                except Exception:
+                    pass
 
     if "persons" in tables:
         pcols = {c["name"] for c in inspector.get_columns("persons")}
@@ -532,8 +556,27 @@ def login():
 @app.route("/account")
 @login_required
 def account_profile():
+    db = get_db()
     user = current_user()
-    return render_template("account.html", profile_user=user)
+    col_cnt = db.query(func.count(PersonPhone.id)).filter(PersonPhone.submitted_by_id == user.id).scalar() or 0
+    pen_cnt = db.query(func.count(PersonPhone.id)).filter(
+        PersonPhone.submitted_by_id == user.id,
+        PersonPhone.status == "pending",
+    ).scalar() or 0
+    san_by_user = db.query(func.count(PersonPhone.id)).filter(
+        PersonPhone.sanitized_by_id == user.id,
+        PersonPhone.status == "verified",
+    ).scalar() or 0
+    san_own = db.query(func.count(PersonPhone.id)).filter(
+        PersonPhone.submitted_by_id == user.id,
+        PersonPhone.status == "verified",
+    ).scalar() or 0
+    auto_stats = {
+        "collection": int(col_cnt),
+        "sanitized": int(san_by_user if (user.is_super_admin or user.can_sanitize) else san_own),
+        "pending": int(pen_cnt),
+    }
+    return render_template("account.html", profile_user=user, auto_stats=auto_stats)
 
 
 @app.route("/change-password", methods=["GET", "POST"])
@@ -1847,21 +1890,175 @@ def graph_connect():
 # Routes: Admin Panel (Super Admin Only)
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
-# Routes: Persistent Phone Numbers Directory & Import Queue (/phones)
+# Helpers: Phone Normalization
+# ---------------------------------------------------------------------------
+def normalize_phone_digits(raw):
+    return "".join(ch for ch in str(raw or "") if ch.isdigit())
+
+
+# ---------------------------------------------------------------------------
+# Routes: Phone Numbers Search (/phones)
 # ---------------------------------------------------------------------------
 @app.route("/phones")
 @login_required
 @perm_required("can_phones")
 def phones_page():
     db = get_db()
-    tab = request.args.get("tab", "exact").strip()
-    if tab not in ("exact", "needs_search", "already_in_db", "merged", "skipped"):
-        tab = "exact"
+    q = request.args.get("q", "").strip()
+    digits = normalize_phone_digits(q)
+    verified_cards = []
+    pending_cards = []
+    unlinked_leads = []
+
+    if q:
+        like = f"%{q}%"
+        # Search PersonPhone links (both verified and pending)
+        pp_filters = [
+            PersonPhone.phone_number.ilike(like),
+            Person.name.ilike(like),
+            Person.id_card.ilike(like),
+        ]
+        if len(digits) >= 3:
+            pp_filters.append(PersonPhone.phone_digits.ilike(f"%{digits}%"))
+        rows = (
+            db.query(PersonPhone, Person)
+            .join(Person, PersonPhone.person_id == Person.id)
+            .filter(PersonPhone.status.in_(["verified", "pending"]), or_(*pp_filters))
+            .order_by(PersonPhone.status.asc(), Person.name.asc())
+            .limit(120)
+            .all()
+        )
+        seen_keys = set()
+        for pp, p in rows:
+            addr = (p.address or "").strip()
+            if not addr:
+                parts = [x.strip() for x in [p.house_name, p.island, p.atoll] if x and x.strip()]
+                addr = ", ".join(parts)
+            card = {
+                "person_id": p.id,
+                "name": p.name,
+                "code": p.code,
+                "id_card": p.id_card or "",
+                "address": addr,
+                "phone": pp.phone_number,
+                "label": pp.label or "Mobile",
+                "status": pp.status,
+                "added_by": pp.added_by or "",
+            }
+            seen_keys.add((p.id, normalize_phone_digits(pp.phone_number) or pp.phone_number.strip()))
+            if pp.status == "verified":
+                verified_cards.append(card)
+            else:
+                pending_cards.append(card)
+
+        # Also check legacy Person.phone column so nothing is missed
+        p_filters = [Person.phone.ilike(like), Person.name.ilike(like), Person.id_card.ilike(like)]
+        for p in db.query(Person).filter(Person.phone != "", or_(*p_filters)).limit(80).all():
+            key = (p.id, normalize_phone_digits(p.phone) or p.phone.strip())
+            if key in seen_keys:
+                continue
+            addr = (p.address or "").strip()
+            if not addr:
+                parts = [x.strip() for x in [p.house_name, p.island, p.atoll] if x and x.strip()]
+                addr = ", ".join(parts)
+            verified_cards.append({
+                "person_id": p.id,
+                "name": p.name,
+                "code": p.code,
+                "id_card": p.id_card or "",
+                "address": addr,
+                "phone": p.phone,
+                "label": "Primary",
+                "status": "verified",
+                "added_by": "Database",
+            })
+
+        # Unlinked / imported leads (not yet approved)
+        lead_q = db.query(PhoneImportEntry).filter(
+            PhoneImportEntry.status.in_(["exact", "needs_search"]),
+            or_(PhoneImportEntry.phone.ilike(like), PhoneImportEntry.name.ilike(like)),
+        ).limit(40).all()
+        for e in lead_q:
+            unlinked_leads.append({
+                "id": e.id,
+                "name": e.name,
+                "phone": e.phone,
+                "status": e.status,
+            })
+
+    total_links = db.query(func.count(PersonPhone.id)).filter_by(status="verified").scalar() or 0
+    return render_template(
+        "phones.html",
+        q=q,
+        searched=bool(q),
+        verified_cards=verified_cards,
+        pending_cards=pending_cards,
+        unlinked_leads=unlinked_leads,
+        total_links=int(total_links),
+    )
+
+
+@app.route("/api/phones/propose-link", methods=["POST"])
+@login_required
+@perm_required("can_phones")
+def api_phones_propose_link():
+    db = get_db()
+    user = current_user()
+    payload = request.get_json(silent=True) or {}
+    person_id = payload.get("person_id")
+    phone = str(payload.get("phone", "")).strip()[:60]
+    label = str(payload.get("label", "Mobile")).strip()[:40] or "Mobile"
+    if not person_id or not phone:
+        return jsonify({"ok": False, "error": "person_id and phone are required"}), 400
+    p = db.get(Person, int(person_id))
+    if not p:
+        return jsonify({"ok": False, "error": "Person not found"}), 404
+
+    digits = normalize_phone_digits(phone)
+    dup = db.query(PersonPhone).filter_by(person_id=p.id, phone_number=phone).first()
+    if dup:
+        return jsonify({"ok": True, "duplicate": True, "status": dup.status, "person_name": p.name})
+
+    is_sanitizer = bool(user.is_super_admin or user.can_sanitize)
+    status = "verified" if is_sanitizer else "pending"
+    has_any = db.query(PersonPhone).filter_by(person_id=p.id).first() is not None
+    pp = PersonPhone(
+        person_id=p.id,
+        phone_number=phone,
+        phone_digits=digits,
+        label=label,
+        is_primary=not has_any,
+        status=status,
+        submitted_by_id=user.id,
+        sanitized_by_id=user.id if is_sanitizer else None,
+        note="Submitted via Phone Numbers page",
+        added_by=user.name or user.username,
+    )
+    db.add(pp)
+    if is_sanitizer and not (p.phone or "").strip():
+        p.phone = phone
+    db.commit()
+    log_audit(db, "edit", f"{'Verified' if is_sanitizer else 'Proposed'} phone link {phone} -> {p.name} ({p.code})")
+    return jsonify({"ok": True, "duplicate": False, "status": status, "person_name": p.name})
+
+
+# ---------------------------------------------------------------------------
+# Routes: Sanitization Queue (/sanitization) — can_sanitize + Super Admin
+# ---------------------------------------------------------------------------
+@app.route("/sanitization")
+@login_required
+@perm_required("can_sanitize")
+def sanitization_page():
+    db = get_db()
+    tab = request.args.get("tab", "proposed").strip()
+    if tab not in ("proposed", "exact", "needs_search", "already_in_db", "merged", "skipped"):
+        tab = "proposed"
     q = request.args.get("q", "").strip()
     page = max(1, request.args.get("page", 1, type=int) or 1)
     per_page = 40
 
     counts = {
+        "proposed": db.query(func.count(PersonPhone.id)).filter_by(status="pending").scalar() or 0,
         "exact": db.query(func.count(PhoneImportEntry.id)).filter_by(status="exact").scalar() or 0,
         "needs_search": db.query(func.count(PhoneImportEntry.id)).filter_by(status="needs_search").scalar() or 0,
         "already_in_db": db.query(func.count(PhoneImportEntry.id)).filter_by(status="already_in_db").scalar() or 0,
@@ -1869,65 +2066,97 @@ def phones_page():
         "skipped": db.query(func.count(PhoneImportEntry.id)).filter_by(status="skipped").scalar() or 0,
     }
 
-    query = db.query(PhoneImportEntry).filter_by(status=tab)
-    if q:
-        like = f"%{q}%"
-        query = query.filter(or_(PhoneImportEntry.name.ilike(like), PhoneImportEntry.phone.ilike(like)))
-    total_filtered = query.count()
-    entries = (
-        query.order_by(PhoneImportEntry.id.desc())
-        .offset((page - 1) * per_page)
-        .limit(per_page)
-        .all()
-    )
-
-    # Bulk-load exact match candidates for the Approvals tab (avoids N+1 queries)
+    proposed_items = []
+    entries = []
     matches_by_entry = {}
-    if tab == "exact" and entries:
-        uniq_names = list({(e.name or "").strip().lower() for e in entries if (e.name or "").strip()})
-        if uniq_names:
-            people = (
-                db.query(Person)
-                .filter(func.lower(func.trim(Person.name)).in_(uniq_names))
-                .all()
-            )
-            by_name = {}
-            for p in people:
-                key = (p.name or "").strip().lower()
-                bucket = by_name.setdefault(key, [])
-                if len(bucket) < 8:
-                    addr = (p.address or "").strip()
-                    if not addr:
-                        parts = [x.strip() for x in [p.house_name, p.island, p.atoll] if x and x.strip()]
-                        addr = ", ".join(parts)
-                    bucket.append({
-                        "id": p.id,
-                        "code": p.code,
-                        "name": p.name,
-                        "id_card": p.id_card or "",
-                        "address": addr,
-                        "phone": p.phone or "",
-                    })
-            for e in entries:
-                matches_by_entry[e.id] = by_name.get((e.name or "").strip().lower(), [])
+    total_filtered = 0
+
+    if tab == "proposed":
+        pq = db.query(PersonPhone, Person).join(Person, PersonPhone.person_id == Person.id).filter(PersonPhone.status == "pending")
+        if q:
+            like = f"%{q}%"
+            pq = pq.filter(or_(PersonPhone.phone_number.ilike(like), Person.name.ilike(like), Person.id_card.ilike(like)))
+        total_filtered = pq.count()
+        rows = pq.order_by(PersonPhone.id.desc()).offset((page - 1) * per_page).limit(per_page).all()
+        for pp, p in rows:
+            addr = (p.address or "").strip()
+            if not addr:
+                parts = [x.strip() for x in [p.house_name, p.island, p.atoll] if x and x.strip()]
+                addr = ", ".join(parts)
+            proposed_items.append({
+                "id": pp.id,
+                "phone": pp.phone_number,
+                "label": pp.label or "Mobile",
+                "added_by": pp.added_by or "Collector",
+                "created_at": pp.created_at,
+                "person_id": p.id,
+                "person_name": p.name,
+                "person_code": p.code,
+                "person_id_card": p.id_card or "",
+                "person_address": addr,
+            })
+    else:
+        query = db.query(PhoneImportEntry).filter_by(status=tab)
+        if q:
+            like = f"%{q}%"
+            query = query.filter(or_(PhoneImportEntry.name.ilike(like), PhoneImportEntry.phone.ilike(like)))
+        total_filtered = query.count()
+        entries = query.order_by(PhoneImportEntry.id.desc()).offset((page - 1) * per_page).limit(per_page).all()
+        if tab == "exact" and entries:
+            uniq_names = list({(e.name or "").strip().lower() for e in entries if (e.name or "").strip()})
+            if uniq_names:
+                people = db.query(Person).filter(func.lower(func.trim(Person.name)).in_(uniq_names)).all()
+                by_name = {}
+                for p in people:
+                    key = (p.name or "").strip().lower()
+                    bucket = by_name.setdefault(key, [])
+                    if len(bucket) < 8:
+                        addr = (p.address or "").strip()
+                        if not addr:
+                            parts = [x.strip() for x in [p.house_name, p.island, p.atoll] if x and x.strip()]
+                            addr = ", ".join(parts)
+                        bucket.append({"id": p.id, "code": p.code, "name": p.name, "id_card": p.id_card or "", "address": addr, "phone": p.phone or ""})
+                for e in entries:
+                    matches_by_entry[e.id] = by_name.get((e.name or "").strip().lower(), [])
 
     return render_template(
-        "phones.html",
+        "sanitization.html",
         tab=tab,
         q=q,
         page=page,
-        per_page=per_page,
         total_filtered=total_filtered,
         total_pages=max(1, (total_filtered + per_page - 1) // per_page),
         counts=counts,
+        proposed_items=proposed_items,
         entries=entries,
         matches_by_entry=matches_by_entry,
     )
 
 
+@app.route("/api/sanitization/proposed/<int:pp_id>/<action>", methods=["POST"])
+@login_required
+@perm_required("can_sanitize")
+def api_sanitization_proposed_action(pp_id, action):
+    if action not in ("approve", "reject"):
+        return jsonify({"ok": False, "error": "Invalid action"}), 400
+    db = get_db()
+    user = current_user()
+    pp = db.get(PersonPhone, pp_id)
+    if not pp:
+        return jsonify({"ok": False, "error": "Proposed link not found"}), 404
+    p = db.get(Person, pp.person_id)
+    pp.status = "verified" if action == "approve" else "rejected"
+    pp.sanitized_by_id = user.id
+    if action == "approve" and p and not (p.phone or "").strip():
+        p.phone = pp.phone_number
+    db.commit()
+    log_audit(db, "edit", f"{'Approved' if action == 'approve' else 'Rejected'} phone link {pp.phone_number} -> {p.name if p else pp.person_id}")
+    return jsonify({"ok": True, "status": pp.status})
+
+
 @app.route("/api/phones/import", methods=["POST"])
 @login_required
-@perm_required("can_phones")
+@perm_required("can_sanitize")
 def api_phones_import():
     try:
         db = get_db()
@@ -1949,7 +2178,6 @@ def api_phones_import():
         if not clean_rows:
             return jsonify({"added": 0, "skipped_existing": 0})
 
-        # 1) Already saved in phone_import_entries?
         existing_entries = {
             ((e.name or "").strip().lower(), (e.phone or "").strip())
             for e in db.query(PhoneImportEntry.name, PhoneImportEntry.phone)
@@ -1957,7 +2185,6 @@ def api_phones_import():
             .all()
         }
 
-        # 2) Already linked to a Person in the DB? (check both Person.phone and PersonPhone)
         phone_to_person_id = {}
         for pid, ph in db.query(Person.id, Person.phone).filter(Person.phone.in_(list(unique_phones))).all():
             if ph:
@@ -1966,7 +2193,6 @@ def api_phones_import():
             if ph:
                 phone_to_person_id.setdefault(ph.strip(), pid)
 
-        # 3) Exact name matches in persons?
         exact_name_set = {
             (row[0] or "").strip().lower()
             for row in db.query(Person.name).filter(func.lower(func.trim(Person.name)).in_(list(unique_names))).all()
@@ -1975,7 +2201,6 @@ def api_phones_import():
         who = session.get("user_name") or "User"
         added = 0
         skipped_existing = 0
-        stats = {"exact": 0, "needs_search": 0, "already_in_db": 0}
         for name, phone in clean_rows:
             key = (name.lower(), phone)
             if key in existing_entries:
@@ -1993,18 +2218,11 @@ def api_phones_import():
                 status = "needs_search"
                 linked_pid = None
 
-            db.add(PhoneImportEntry(
-                name=name,
-                phone=phone,
-                status=status,
-                linked_person_id=linked_pid,
-                added_by=who,
-            ))
-            stats[status] += 1
+            db.add(PhoneImportEntry(name=name, phone=phone, status=status, linked_person_id=linked_pid, added_by=who))
             added += 1
 
         db.commit()
-        return jsonify({"added": added, "skipped_existing": skipped_existing, "stats": stats})
+        return jsonify({"added": added, "skipped_existing": skipped_existing})
     except Exception as exc:
         import traceback
         traceback.print_exc()
@@ -2041,22 +2259,16 @@ def api_phones_search_person():
         if not addr:
             parts = [x.strip() for x in [p.house_name, p.island, p.atoll] if x and x.strip()]
             addr = ", ".join(parts)
-        out.append({
-            "id": p.id,
-            "code": p.code,
-            "name": p.name,
-            "id_card": p.id_card or "",
-            "address": addr,
-            "phone": p.phone or "",
-        })
+        out.append({"id": p.id, "code": p.code, "name": p.name, "id_card": p.id_card or "", "address": addr, "phone": p.phone or ""})
     return jsonify({"results": out})
 
 
 @app.route("/api/phones/<int:entry_id>/merge", methods=["POST"])
 @login_required
-@perm_required("can_phones")
+@perm_required("can_sanitize")
 def api_phones_merge(entry_id):
     db = get_db()
+    user = current_user()
     entry = db.get(PhoneImportEntry, entry_id)
     if not entry:
         return jsonify({"ok": False, "error": "Entry not found"}), 404
@@ -2075,10 +2287,14 @@ def api_phones_merge(entry_id):
         db.add(PersonPhone(
             person_id=p.id,
             phone_number=entry.phone,
+            phone_digits=normalize_phone_digits(entry.phone),
             label="Mobile",
             is_primary=not has_any,
-            note="Merged via Phone Numbers page",
-            added_by=session.get("user_name") or "User",
+            status="verified",
+            submitted_by_id=user.id,
+            sanitized_by_id=user.id,
+            note="Merged via Sanitization Queue",
+            added_by=user.name or "Sanitizer",
         ))
     if not (p.phone or "").strip():
         p.phone = entry.phone
@@ -2093,7 +2309,7 @@ def api_phones_merge(entry_id):
 
 @app.route("/api/phones/<int:entry_id>/status", methods=["POST"])
 @login_required
-@perm_required("can_phones")
+@perm_required("can_sanitize")
 def api_phones_status(entry_id):
     db = get_db()
     entry = db.get(PhoneImportEntry, entry_id)
@@ -2350,7 +2566,7 @@ def admin_edit_member(user_id):
 @login_required
 @super_admin_required
 def admin_toggle_perm(user_id, perm):
-    if perm not in {"can_search", "can_edit", "can_link", "can_graph", "can_export", "can_phones"}:
+    if perm not in {"can_search", "can_edit", "can_link", "can_graph", "can_export", "can_phones", "can_sanitize"}:
         abort(400)
     db = get_db()
     m = db.get(User, user_id)

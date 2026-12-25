@@ -272,7 +272,13 @@
               </a>
               {% endif %}
               {% if user.is_super_admin or user.can_phones %}
-              <a href="{{ url_for('phones_page') }}" title="Phone Numbers" class="sb-btn w-full h-9 flex items-center rounded-xl text-xs font-semibold transition-colors {% if request.endpoint == 'phones_page' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white{% endif %}">
+              <a href="{{ url_for('phones_page') }}" title="Phone Numbers" class="sb-btn w-full h-9 flex items-center rounded-xl text-xs font-semibold transition-colors {% if request.endpoint == 'phones_page' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white{% endif %}
+              {% if user.is_super_admin or user.can_sanitize %}
+              <a href="{{ url_for('sanitization_page') }}" title="Sanitization Queue" class="sb-btn w-full h-9 flex items-center rounded-xl text-xs font-semibold transition-colors {% if request.endpoint == 'sanitization_page' %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] hover:text-slate-900 dark:hover:text-white{% endif %}">
+                <i data-lucide="shield-check" class="w-4 h-4 shrink-0"></i>
+                <span class="sb-label">Sanitization</span>
+              </a>
+              {% endif %}">
                 <i data-lucide="phone" class="w-4 h-4 shrink-0"></i>
                 <span class="sb-label">Phone Numbers</span>
               </a>

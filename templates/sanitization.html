@@ -1,0 +1,285 @@
+{% extends "base.html" %}
+{% block title %}Sanitization Queue — ATLAS{% endblock %}
+{% block content %}
+<div class="w-full max-w-[1600px] mx-auto space-y-4">
+  <!-- Header Strip -->
+  <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white/85 dark:bg-[#12151C]/85 backdrop-blur-md border border-slate-200/80 dark:border-white/[0.08] ops-reveal" style="--delay: 0ms;">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+        <i data-lucide="shield-check" class="w-4 h-4"></i>
+      </div>
+      <div>
+        <div class="text-[10px] font-semibold uppercase tracking-[0.16em] text-emerald-600 dark:text-emerald-400">Sanitization Access</div>
+        <h1 class="text-base font-bold tracking-tight text-slate-900 dark:text-white leading-tight">Sanitization Queue</h1>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <form method="get" action="{{ url_for('sanitization_page') }}" class="flex items-center gap-1.5">
+        <input type="hidden" name="tab" value="{{ tab }}" />
+        <input name="q" value="{{ q }}" placeholder="Search name or phone..." class="w-48 sm:w-64 px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+        <button type="submit" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/[0.1] border border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-slate-200">Search</button>
+      </form>
+      <button type="button" id="sq-toggle-upload" class="px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors inline-flex items-center gap-1.5">
+        <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+        <span>Import Excel / CSV</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Collapsible Upload Panel -->
+  <div id="sq-upload-panel" class="hidden glass rounded-xl p-5 space-y-3 ops-reveal" style="--delay: 40ms;">
+    <div>
+      <h2 class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">Import Phone List (Saved in Database)</h2>
+      <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Upload once and every row stays saved in Postgres. Numbers already on a profile go straight to <strong>Already In Database</strong>.</p>
+    </div>
+    <input id="sq-file-input" type="file" accept=".xlsx,.xls,.csv" class="block w-full text-xs text-slate-600 dark:text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-sky-600 file:text-white hover:file:bg-sky-500 cursor-pointer" />
+    <div id="sq-mapper" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-2 border-t border-slate-200/70 dark:border-white/[0.06]">
+      <div>
+        <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Name Column</label>
+        <select id="sq-col-name" class="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100"></select>
+      </div>
+      <div>
+        <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Phone Column</label>
+        <select id="sq-col-phone" class="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100"></select>
+      </div>
+      <button id="sq-import-btn" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition-colors">Save &amp; Cross-Check</button>
+    </div>
+    <div id="sq-status" class="hidden text-xs font-medium text-slate-600 dark:text-slate-300"></div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="flex flex-wrap gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-[#0B0D11]/80 border border-slate-200/80 dark:border-white/[0.08] text-xs font-semibold ops-reveal" style="--delay: 60ms;">
+    {% for key, label in [
+      ('proposed', 'Proposed Links'),
+      ('exact', 'Approvals'),
+      ('needs_search', 'Needs Search'),
+      ('already_in_db', 'Already In Database'),
+      ('merged', 'Merged'),
+      ('skipped', 'Skipped'),
+    ] %}
+    <a href="{{ url_for('sanitization_page', tab=key, q=q) }}" class="px-3 py-1.5 rounded-lg transition-colors inline-flex items-center gap-1.5 {% if tab == key %}bg-sky-600 text-white{% else %}text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white{% endif %}">
+      <span>{{ label }}</span>
+      <span class="px-1.5 py-0.5 rounded-full text-[10px] font-mono {% if tab == key %}bg-white/20 text-white{% else %}bg-slate-200/80 dark:bg-white/[0.08] text-slate-600 dark:text-slate-300{% endif %}">{{ '{:,}'.format(counts[key]) }}</span>
+    </a>
+    {% endfor %}
+  </div>
+
+  <!-- Proposed Links Tab -->
+  {% if tab == 'proposed' %}
+  <div class="space-y-3 ops-reveal" id="sq-proposed-list" style="--delay: 100ms;">
+    {% for item in proposed_items %}
+    <div class="glass rounded-xl p-4 flex flex-wrap items-center justify-between gap-4" data-prop-card="{{ item.id }}">
+      <div class="space-y-1 min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <a href="{{ url_for('person_profile', person_id=item.person_id) }}" class="text-sm font-bold text-slate-900 dark:text-white hover:text-sky-500">{{ item.person_name }}</a>
+          <span class="font-mono text-[10px] text-slate-500">{{ item.person_code }}{% if item.person_id_card %} · {{ item.person_id_card }}{% endif %}</span>
+          <span class="px-2 py-0.5 rounded-md font-mono text-xs bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25">{{ item.phone }}</span>
+          <span class="text-[10px] uppercase font-semibold text-slate-400">{{ item.label }}</span>
+        </div>
+        <div class="text-xs text-slate-500 dark:text-slate-400">{{ item.person_address or 'No address' }} · Submitted by <span class="font-semibold text-slate-700 dark:text-slate-200">{{ item.added_by }}</span></div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" data-prop-action="approve" data-pp-id="{{ item.id }}" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors">Approve &amp; Verify</button>
+        <button type="button" data-prop-action="reject" data-pp-id="{{ item.id }}" class="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 border border-rose-500/25 text-xs font-semibold transition-colors">Reject</button>
+      </div>
+    </div>
+    {% else %}
+    <div class="glass rounded-xl p-10 text-center text-xs text-slate-500 dark:text-slate-400">No proposed links waiting for review.</div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <!-- Imported Entries List -->
+  <div class="space-y-3 ops-reveal" id="sq-entries-list" style="--delay: 100ms;">
+    {% for e in entries %}
+    <div class="glass rounded-xl p-4 space-y-3" data-sq-card="{{ e.id }}">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2 min-w-0">
+          <span class="text-sm font-bold text-slate-900 dark:text-white">{{ e.name }}</span>
+          <span class="px-2 py-0.5 rounded-md font-mono text-xs bg-slate-100 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-sky-700 dark:text-sky-300">{{ e.phone }}</span>
+          {% if tab in ('already_in_db', 'merged') and e.linked_person %}
+          <a href="{{ url_for('person_profile', person_id=e.linked_person.id) }}" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/25">
+            <span>{{ e.linked_person.name }}{% if e.linked_person.id_card %} · {{ e.linked_person.id_card }}{% endif %}</span>
+          </a>
+          {% endif %}
+        </div>
+        <div>
+          {% if tab in ('exact', 'needs_search') %}
+          <button type="button" data-sq-status="skip" data-entry-id="{{ e.id }}" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white">Skip</button>
+          {% elif tab == 'skipped' %}
+          <button type="button" data-sq-status="restore" data-entry-id="{{ e.id }}" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-200">Restore</button>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if tab == 'exact' %}
+      <div class="space-y-1.5">
+        {% for m in matches_by_entry.get(e.id, []) %}
+        <div class="p-2.5 rounded-lg bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/80 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="min-w-0">
+            <div class="font-semibold text-slate-900 dark:text-white">{{ m.name }} <span class="font-mono text-[10px] text-slate-500">{{ m.code }}{% if m.id_card %} · {{ m.id_card }}{% endif %}</span></div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">{{ m.address or 'No address' }}{% if m.phone %} · Current: {{ m.phone }}{% endif %}</div>
+          </div>
+          <button type="button" data-sq-merge="{{ e.id }}" data-person-id="{{ m.id }}" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold">Approve &amp; Merge</button>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {% if tab in ('exact', 'needs_search') %}
+      <div class="space-y-2">
+        <div class="flex gap-2">
+          <input type="text" data-sq-search-input="{{ e.id }}" value="{{ e.name if tab == 'needs_search' else '' }}" placeholder="Search database by name, ID card, house, or island..." class="w-full px-3 py-1.5 rounded-lg text-xs bg-slate-50 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+          <button type="button" data-sq-search-btn="{{ e.id }}" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-200/80 dark:bg-white/[0.08] text-slate-800 dark:text-slate-100 shrink-0">Search DB</button>
+        </div>
+        <div id="sq-search-results-{{ e.id }}" class="space-y-1.5"></div>
+      </div>
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="glass rounded-xl p-10 text-center text-xs text-slate-500 dark:text-slate-400">No entries in this tab yet.</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if total_pages > 1 %}
+  <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 pt-2">
+    <span>Page {{ page }} of {{ total_pages }} ({{ '{:,}'.format(total_filtered) }} entries)</span>
+    <div class="flex gap-2">
+      {% if page > 1 %}<a href="{{ url_for('sanitization_page', tab=tab, q=q, page=page-1) }}" class="px-3 py-1.5 rounded-lg glass font-semibold">Prev</a>{% endif %}
+      {% if page < total_pages %}<a href="{{ url_for('sanitization_page', tab=tab, q=q, page=page+1) }}" class="px-3 py-1.5 rounded-lg glass font-semibold">Next</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script>
+  (function() {
+    const toggleBtn = document.getElementById('sq-toggle-upload');
+    const panel = document.getElementById('sq-upload-panel');
+    const fileInput = document.getElementById('sq-file-input');
+    const mapper = document.getElementById('sq-mapper');
+    const colNameSel = document.getElementById('sq-col-name');
+    const colPhoneSel = document.getElementById('sq-col-phone');
+    const importBtn = document.getElementById('sq-import-btn');
+    const statusEl = document.getElementById('sq-status');
+    const propList = document.getElementById('sq-proposed-list');
+    const listEl = document.getElementById('sq-entries-list');
+
+    let parsedRows = [];
+    function esc(s) { return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    function showStatus(msg) { statusEl.classList.remove('hidden'); statusEl.textContent = msg; }
+    function guessCol(hdrs, kws) { for (const kw of kws) { const h = hdrs.find(x => x.toLowerCase().includes(kw)); if (h) return h; } return hdrs[0] || ''; }
+
+    if (toggleBtn && panel) toggleBtn.addEventListener('click', () => panel.classList.toggle('hidden'));
+
+    if (fileInput) {
+      fileInput.addEventListener('change', async () => {
+        const f = fileInput.files[0]; if (!f || typeof XLSX === 'undefined') return;
+        try {
+          const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+          parsedRows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+          if (!parsedRows.length) { showStatus('Empty file.'); return; }
+          const hdrs = Object.keys(parsedRows[0]);
+          const ng = guessCol(hdrs, ['full name', 'name', 'person']);
+          const pg = guessCol(hdrs, ['phone', 'mobile', 'number', 'contact', 'tel']);
+          colNameSel.innerHTML = hdrs.map(h => `<option value="${esc(h)}"${h === ng ? ' selected' : ''}>${esc(h)}</option>`).join('');
+          colPhoneSel.innerHTML = hdrs.map(h => `<option value="${esc(h)}"${h === pg ? ' selected' : ''}>${esc(h)}</option>`).join('');
+          mapper.classList.remove('hidden');
+          showStatus(`Loaded ${parsedRows.length} rows. Click "Save & Cross-Check".`);
+        } catch (err) { showStatus('Error reading file: ' + err.message); }
+      });
+    }
+
+    if (importBtn) {
+      importBtn.addEventListener('click', async () => {
+        const nk = colNameSel.value, pk = colPhoneSel.value;
+        const clean = parsedRows.map(r => ({ name: String(r[nk] || '').trim(), phone: String(r[pk] || '').trim() })).filter(r => r.name && r.phone);
+        if (!clean.length) return showStatus('No valid rows found.');
+        importBtn.disabled = true;
+        let added = 0, skipped = 0;
+        try {
+          for (let i = 0; i < clean.length; i += 50) {
+            showStatus(`Saving & checking ${Math.min(i + 50, clean.length)} / ${clean.length}...`);
+            const res = await fetch('/api/phones/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows: clean.slice(i, i + 50) }) });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+            added += data.added || 0; skipped += data.skipped_existing || 0;
+          }
+          showStatus(`Done! Saved ${added} new entries (${skipped} duplicates skipped). Reloading...`);
+          setTimeout(() => window.location.reload(), 700);
+        } catch (err) { showStatus('Error: ' + err.message); importBtn.disabled = false; }
+      });
+    }
+
+    if (propList) {
+      propList.addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-prop-action]');
+        if (!btn) return;
+        const id = btn.dataset.ppId, action = btn.dataset.propAction;
+        btn.disabled = true;
+        try {
+          const res = await fetch(`/api/sanitization/proposed/${id}/${action}`, { method: 'POST' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const card = propList.querySelector(`[data-prop-card="${id}"]`);
+          if (card) card.remove();
+        } catch (err) { btn.disabled = false; alert(err.message); }
+      });
+    }
+
+    if (listEl) {
+      listEl.addEventListener('click', async (e) => {
+        const stBtn = e.target.closest('[data-sq-status]');
+        if (stBtn) {
+          const id = stBtn.dataset.entryId;
+          stBtn.disabled = true;
+          try {
+            const res = await fetch(`/api/phones/${id}/status`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: stBtn.dataset.sqStatus }) });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const card = listEl.querySelector(`[data-sq-card="${id}"]`);
+            if (card) card.remove();
+          } catch (err) { stBtn.disabled = false; alert(err.message); }
+          return;
+        }
+        const mBtn = e.target.closest('[data-sq-merge]');
+        if (mBtn) {
+          const id = mBtn.dataset.sqMerge;
+          mBtn.disabled = true; mBtn.textContent = 'Merging...';
+          try {
+            const res = await fetch(`/api/phones/${id}/merge`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ person_id: Number(mBtn.dataset.personId) }) });
+            const data = await res.json();
+            if (!res.ok || !data.ok) throw new Error(data.error || 'Failed');
+            const card = listEl.querySelector(`[data-sq-card="${id}"]`);
+            if (card) card.remove();
+          } catch (err) { mBtn.disabled = false; mBtn.textContent = 'Approve & Merge'; alert(err.message); }
+          return;
+        }
+        const sBtn = e.target.closest('[data-sq-search-btn]');
+        if (sBtn) {
+          const id = sBtn.dataset.sqSearchBtn;
+          const inp = listEl.querySelector(`[data-sq-search-input="${id}"]`);
+          const box = document.getElementById(`sq-search-results-${id}`);
+          const q = (inp ? inp.value : '').trim();
+          if (q.length < 2) { box.innerHTML = '<div class="text-[11px] text-amber-500">Type at least 2 characters.</div>'; return; }
+          box.innerHTML = '<div class="text-[11px] text-slate-500">Searching...</div>';
+          try {
+            const res = await fetch('/api/phones/search-person?q=' + encodeURIComponent(q));
+            const data = await res.json();
+            const list = data.results || [];
+            if (!list.length) { box.innerHTML = '<div class="text-[11px] text-slate-500">No people found.</div>'; return; }
+            box.innerHTML = list.map(m => `
+              <div class="p-2.5 rounded-lg bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/80 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="min-w-0">
+                  <div class="font-semibold text-slate-900 dark:text-white">${esc(m.name)} <span class="font-mono text-[10px] text-slate-500">${esc(m.code)}${m.id_card ? ' · ' + esc(m.id_card) : ''}</span></div>
+                  <div class="text-[11px] text-slate-500 truncate">${esc(m.address || 'No address')}${m.phone ? ' · Current: ' + esc(m.phone) : ''}</div>
+                </div>
+                <button type="button" data-sq-merge="${id}" data-person-id="${m.id}" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold">Link Phone</button>
+              </div>`).join('');
+          } catch (err) { box.innerHTML = '<div class="text-[11px] text-rose-500">Search failed.</div>'; }
+        }
+      });
+    }
+  })();
+</script>
+{% endblock %}

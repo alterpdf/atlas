@@ -34,6 +34,9 @@
 {% if p.is_super_admin or p.can_phones %}
   {% set _ = active_perms.append(('Phone Numbers', 'phone')) %}
 {% endif %}
+{% if p.is_super_admin or p.can_sanitize %}
+  {% set _ = active_perms.append(('Sanitization', 'shield-check')) %}
+{% endif %}
 
 <div class="w-full max-w-[1600px] mx-auto space-y-5">
   <!-- Profile Header Card -->
@@ -59,13 +62,13 @@
   <!-- Profile Stat Cards (Collection / Sanitized / Pending) -->
   {% set visible_stats = [] %}
   {% if p.show_stat_collection %}
-    {% set _ = visible_stats.append(('Collection', p.stat_collection or 0, 'layers', 'bg-sky-500/15 border-sky-500/25 text-sky-600 dark:text-sky-400')) %}
+    {% set _ = visible_stats.append(('Collection', (auto_stats.collection if auto_stats is defined else (p.stat_collection or 0)), 'layers', 'bg-sky-500/15 border-sky-500/25 text-sky-600 dark:text-sky-400')) %}
   {% endif %}
   {% if p.show_stat_sanitized %}
-    {% set _ = visible_stats.append(('Sanitized', p.stat_sanitized or 0, 'check-circle-2', 'bg-emerald-500/15 border-emerald-500/25 text-emerald-600 dark:text-emerald-400')) %}
+    {% set _ = visible_stats.append(('Sanitized', (auto_stats.sanitized if auto_stats is defined else (p.stat_sanitized or 0)), 'check-circle-2', 'bg-emerald-500/15 border-emerald-500/25 text-emerald-600 dark:text-emerald-400')) %}
   {% endif %}
   {% if p.show_stat_pending %}
-    {% set _ = visible_stats.append(('Pending', p.stat_pending or 0, 'clock', 'bg-amber-500/15 border-amber-500/25 text-amber-600 dark:text-amber-400')) %}
+    {% set _ = visible_stats.append(('Pending', (auto_stats.pending if auto_stats is defined else (p.stat_pending or 0)), 'clock', 'bg-amber-500/15 border-amber-500/25 text-amber-600 dark:text-amber-400')) %}
   {% endif %}
   {% if visible_stats %}
   {% set stat_cols = 'grid-cols-1' if visible_stats|length == 1 else ('grid-cols-1 sm:grid-cols-2' if visible_stats|length == 2 else 'grid-cols-1 sm:grid-cols-3') %}
