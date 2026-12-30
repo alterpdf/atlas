@@ -252,6 +252,8 @@ class PhoneImportEntry(Base):
     id = Column(Integer, primary_key=True)
     name = Column(String(200), nullable=False, index=True)
     phone = Column(String(60), nullable=False, index=True)
+    address = Column(Text, default="", nullable=False)
+    extra_data = Column(Text, default="", nullable=False)
     status = Column(String(30), default="needs_search", nullable=False, index=True)  # exact / needs_search / already_in_db / merged / skipped
     linked_person_id = Column(Integer, ForeignKey("persons.id"), nullable=True, index=True)
     added_by = Column(String(120), default="Super Admin", nullable=False)
@@ -343,6 +345,13 @@ def run_light_migrations():
                     conn.execute(text("UPDATE person_phones SET status = 'verified' WHERE status IS NULL OR status = ''"))
                 except Exception:
                     pass
+
+    if "phone_import_entries" in tables:
+        piecols = {c["name"] for c in inspector.get_columns("phone_import_entries")}
+        with engine.begin() as conn:
+            for col, coltype in [("address", "TEXT DEFAULT ''"), ("extra_data", "TEXT DEFAULT ''")]:
+                if col not in piecols:
+                    conn.execute(text(f"ALTER TABLE phone_import_entries ADD COLUMN {col} {coltype}"))
 
     if "persons" in tables:
         pcols = {c["name"] for c in inspector.get_columns("persons")}
@@ -1892,6 +1901,18 @@ def graph_connect():
 # ---------------------------------------------------------------------------
 # Helpers: Phone Normalization
 # ---------------------------------------------------------------------------
+def addresses_match(imported_addr, person_addr):
+    a = (imported_addr or "").strip().lower()
+    b = (person_addr or "").strip().lower()
+    if not a or not b:
+        return False
+    if a in b or b in a:
+        return True
+    toks_a = {t for t in re.split(r"[^a-z0-9]+", a) if len(t) >= 3}
+    toks_b = {t for t in re.split(r"[^a-z0-9]+", b) if len(t) >= 3}
+    return bool(toks_a and toks_b and len(toks_a & toks_b) >= 1)
+
+
 def normalize_phone_digits(raw):
     return "".join(ch for ch in str(raw or "") if ch.isdigit())
 
@@ -2117,7 +2138,13 @@ def sanitization_page():
                             addr = ", ".join(parts)
                         bucket.append({"id": p.id, "code": p.code, "name": p.name, "id_card": p.id_card or "", "address": addr, "phone": p.phone or ""})
                 for e in entries:
-                    matches_by_entry[e.id] = by_name.get((e.name or "").strip().lower(), [])
+                    cands = []
+                    for c in by_name.get((e.name or "").strip().lower(), []):
+                        c_copy = dict(c)
+                        c_copy["address_match"] = addresses_match(e.address, c["address"])
+                        cands.append(c_copy)
+                    cands.sort(key=lambda x: (not x["address_match"], x["name"]))
+                    matches_by_entry[e.id] = cands
 
     return render_template(
         "sanitization.html",
@@ -2163,15 +2190,19 @@ def api_phones_import():
         payload = request.get_json(silent=True) or {}
         rows = payload.get("rows") or []
 
+        import json as _json
         clean_rows = []
         unique_names = set()
         unique_phones = set()
         for r in rows[:200]:
             name = str(r.get("name", "")).strip()[:200]
             phone = str(r.get("phone", "")).strip()[:60]
+            address = str(r.get("address", "")).strip()
+            extra = r.get("extra") if isinstance(r.get("extra"), dict) else {}
+            extra_str = _json.dumps(extra, ensure_ascii=False) if extra else ""
             if not name or not phone:
                 continue
-            clean_rows.append((name, phone))
+            clean_rows.append((name, phone, address, extra_str))
             unique_names.add(name.lower())
             unique_phones.add(phone)
 
@@ -2201,7 +2232,7 @@ def api_phones_import():
         who = session.get("user_name") or "User"
         added = 0
         skipped_existing = 0
-        for name, phone in clean_rows:
+        for name, phone, address, extra_str in clean_rows:
             key = (name.lower(), phone)
             if key in existing_entries:
                 skipped_existing += 1
@@ -2218,7 +2249,7 @@ def api_phones_import():
                 status = "needs_search"
                 linked_pid = None
 
-            db.add(PhoneImportEntry(name=name, phone=phone, status=status, linked_person_id=linked_pid, added_by=who))
+            db.add(PhoneImportEntry(name=name, phone=phone, address=address, extra_data=extra_str, status=status, linked_person_id=linked_pid, added_by=who))
             added += 1
 
         db.commit()
