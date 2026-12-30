@@ -2224,14 +2224,22 @@ def api_phones_import():
             if ph:
                 phone_to_person_id.setdefault(ph.strip(), pid)
 
-        exact_name_set = {
-            (row[0] or "").strip().lower()
-            for row in db.query(Person.name).filter(func.lower(func.trim(Person.name)).in_(list(unique_names))).all()
-        }
+        # Bulk-load full Person rows for exact-name matches so we can auto-merge unique Name + Address matches
+        matched_people = (
+            db.query(Person)
+            .filter(func.lower(func.trim(Person.name)).in_(list(unique_names)))
+            .all()
+        )
+        people_by_name = {}
+        for p in matched_people:
+            nkey = (p.name or "").strip().lower()
+            people_by_name.setdefault(nkey, []).append(p)
 
-        who = session.get("user_name") or "User"
+        user = current_user()
+        who = (user.name if user else None) or session.get("user_name") or "User"
         added = 0
         skipped_existing = 0
+        auto_merged = 0
         for name, phone, address, extra_str in clean_rows:
             key = (name.lower(), phone)
             if key in existing_entries:
@@ -2242,9 +2250,42 @@ def api_phones_import():
             if phone in phone_to_person_id:
                 status = "already_in_db"
                 linked_pid = phone_to_person_id[phone]
-            elif name.lower() in exact_name_set:
-                status = "exact"
-                linked_pid = None
+            elif name.lower() in people_by_name:
+                candidates = people_by_name[name.lower()]
+                addr_hits = []
+                if address:
+                    for cp in candidates:
+                        caddr = (cp.address or "").strip()
+                        if not caddr:
+                            parts = [x.strip() for x in [cp.house_name, cp.island, cp.atoll] if x and x.strip()]
+                            caddr = ", ".join(parts)
+                        if addresses_match(address, caddr):
+                            addr_hits.append(cp)
+
+                if len(addr_hits) == 1:
+                    target = addr_hits[0]
+                    status = "merged"
+                    linked_pid = target.id
+                    has_any = db.query(PersonPhone).filter_by(person_id=target.id).first() is not None
+                    db.add(PersonPhone(
+                        person_id=target.id,
+                        phone_number=phone,
+                        phone_digits=normalize_phone_digits(phone),
+                        label="Mobile",
+                        is_primary=not has_any,
+                        status="verified",
+                        submitted_by_id=user.id if user else None,
+                        sanitized_by_id=user.id if user else None,
+                        note="Auto-merged (Name + Address match)",
+                        added_by=who,
+                    ))
+                    if not (target.phone or "").strip():
+                        target.phone = phone
+                    phone_to_person_id[phone] = target.id
+                    auto_merged += 1
+                else:
+                    status = "exact"
+                    linked_pid = None
             else:
                 status = "needs_search"
                 linked_pid = None
@@ -2252,8 +2293,10 @@ def api_phones_import():
             db.add(PhoneImportEntry(name=name, phone=phone, address=address, extra_data=extra_str, status=status, linked_person_id=linked_pid, added_by=who))
             added += 1
 
+        if auto_merged:
+            log_audit(db, "edit", f"Auto-merged {auto_merged} phone numbers via unique Name + Address match")
         db.commit()
-        return jsonify({"added": added, "skipped_existing": skipped_existing})
+        return jsonify({"added": added, "skipped_existing": skipped_existing, "auto_merged": auto_merged})
     except Exception as exc:
         import traceback
         traceback.print_exc()
