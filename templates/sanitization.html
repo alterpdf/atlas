@@ -34,14 +34,18 @@
       <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Upload once and every row stays saved in Postgres. Numbers already on a profile go straight to <strong>Already In Database</strong>.</p>
     </div>
     <input id="sq-file-input" type="file" accept=".xlsx,.xls,.csv" class="block w-full text-xs text-slate-600 dark:text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-sky-600 file:text-white hover:file:bg-sky-500 cursor-pointer" />
-    <div id="sq-mapper" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-2 border-t border-slate-200/70 dark:border-white/[0.06]">
+    <div id="sq-mapper" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end pt-2 border-t border-slate-200/70 dark:border-white/[0.06]">
       <div>
-        <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Name Column</label>
+        <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Name Column *</label>
         <select id="sq-col-name" class="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100"></select>
       </div>
       <div>
-        <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Phone Column</label>
+        <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Phone Column *</label>
         <select id="sq-col-phone" class="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100"></select>
+      </div>
+      <div>
+        <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Address Column (Optional)</label>
+        <select id="sq-col-address" class="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100"></select>
       </div>
       <button id="sq-import-btn" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition-colors">Save &amp; Cross-Check</button>
     </div>
@@ -97,6 +101,9 @@
         <div class="flex flex-wrap items-center gap-2 min-w-0">
           <span class="text-sm font-bold text-slate-900 dark:text-white">{{ e.name }}</span>
           <span class="px-2 py-0.5 rounded-md font-mono text-xs bg-slate-100 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-sky-700 dark:text-sky-300">{{ e.phone }}</span>
+          {% if e.address %}
+          <span class="text-xs text-slate-500 dark:text-slate-400 truncate max-w-md">{{ e.address }}</span>
+          {% endif %}
           {% if tab in ('already_in_db', 'merged') and e.linked_person %}
           <a href="{{ url_for('person_profile', person_id=e.linked_person.id) }}" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/25">
             <span>{{ e.linked_person.name }}{% if e.linked_person.id_card %} · {{ e.linked_person.id_card }}{% endif %}</span>
@@ -117,7 +124,15 @@
         {% for m in matches_by_entry.get(e.id, []) %}
         <div class="p-2.5 rounded-lg bg-slate-50/90 dark:bg-[#0B0D11]/60 border border-slate-200/80 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs">
           <div class="min-w-0">
-            <div class="font-semibold text-slate-900 dark:text-white">{{ m.name }} <span class="font-mono text-[10px] text-slate-500">{{ m.code }}{% if m.id_card %} · {{ m.id_card }}{% endif %}</span></div>
+            <div class="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
+              <span>{{ m.name }}</span>
+              <span class="font-mono text-[10px] text-slate-500">{{ m.code }}{% if m.id_card %} · {{ m.id_card }}{% endif %}</span>
+              {% if m.address_match %}
+              <span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">Name + Address Match</span>
+              {% else %}
+              <span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25">Name Only</span>
+              {% endif %}
+            </div>
             <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">{{ m.address or 'No address' }}{% if m.phone %} · Current: {{ m.phone }}{% endif %}</div>
           </div>
           <button type="button" data-sq-merge="{{ e.id }}" data-person-id="{{ m.id }}" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold">Approve &amp; Merge</button>
@@ -162,6 +177,7 @@
     const mapper = document.getElementById('sq-mapper');
     const colNameSel = document.getElementById('sq-col-name');
     const colPhoneSel = document.getElementById('sq-col-phone');
+    const colAddrSel = document.getElementById('sq-col-address');
     const importBtn = document.getElementById('sq-import-btn');
     const statusEl = document.getElementById('sq-status');
     const propList = document.getElementById('sq-proposed-list');
@@ -186,6 +202,8 @@
           const pg = guessCol(hdrs, ['phone', 'mobile', 'number', 'contact', 'tel']);
           colNameSel.innerHTML = hdrs.map(h => `<option value="${esc(h)}"${h === ng ? ' selected' : ''}>${esc(h)}</option>`).join('');
           colPhoneSel.innerHTML = hdrs.map(h => `<option value="${esc(h)}"${h === pg ? ' selected' : ''}>${esc(h)}</option>`).join('');
+          const ag = hdrs.find(x => ['address', 'house', 'island', 'residence', 'location'].some(k => x.toLowerCase().includes(k))) || '';
+          colAddrSel.innerHTML = '<option value="">— None —</option>' + hdrs.map(h => `<option value="${esc(h)}"${h === ag ? ' selected' : ''}>${esc(h)}</option>`).join('');
           mapper.classList.remove('hidden');
           showStatus(`Loaded ${parsedRows.length} rows. Click "Save & Cross-Check".`);
         } catch (err) { showStatus('Error reading file: ' + err.message); }
@@ -194,8 +212,22 @@
 
     if (importBtn) {
       importBtn.addEventListener('click', async () => {
-        const nk = colNameSel.value, pk = colPhoneSel.value;
-        const clean = parsedRows.map(r => ({ name: String(r[nk] || '').trim(), phone: String(r[pk] || '').trim() })).filter(r => r.name && r.phone);
+        const nk = colNameSel.value, pk = colPhoneSel.value, ak = colAddrSel.value;
+        const clean = parsedRows.map(r => {
+          const extra = {};
+          Object.keys(r).forEach(k => {
+            if (k !== nk && k !== pk && k !== ak) {
+              const v = String(r[k] || '').trim();
+              if (v) extra[k] = v;
+            }
+          });
+          return {
+            name: String(r[nk] || '').trim(),
+            phone: String(r[pk] || '').trim(),
+            address: ak ? String(r[ak] || '').trim() : '',
+            extra
+          };
+        }).filter(r => r.name && r.phone);
         if (!clean.length) return showStatus('No valid rows found.');
         importBtn.disabled = true;
         let added = 0, skipped = 0;
