@@ -47,6 +47,10 @@
         <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Address Column (Optional)</label>
         <select id="sq-col-address" class="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100"></select>
       </div>
+      <div class="sm:col-span-2 lg:col-span-3">
+        <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Source (auto-filled from filename)</label>
+        <input id="sq-source-input" placeholder="e.g. Wataniya E-Directory 01-10-2013" class="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-[#12151C] border border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500" />
+      </div>
       <button id="sq-import-btn" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition-colors">Save &amp; Cross-Check</button>
     </div>
     <div id="sq-status" class="hidden text-xs font-medium text-slate-600 dark:text-slate-300"></div>
@@ -103,6 +107,9 @@
           <span class="px-2 py-0.5 rounded-md font-mono text-xs bg-slate-100 dark:bg-[#0B0D11]/80 border border-slate-200 dark:border-white/[0.1] text-sky-700 dark:text-sky-300">{{ e.phone }}</span>
           {% if e.address %}
           <span class="text-xs text-slate-500 dark:text-slate-400 truncate max-w-md">{{ e.address }}</span>
+          {% endif %}
+          {% if e.source %}
+          <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-violet-500/12 text-violet-700 dark:text-violet-300 border border-violet-500/20">Source: {{ e.source }}</span>
           {% endif %}
           {% if tab in ('already_in_db', 'merged') and e.linked_person %}
           <a href="{{ url_for('person_profile', person_id=e.linked_person.id) }}" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/25">
@@ -178,6 +185,7 @@
     const colNameSel = document.getElementById('sq-col-name');
     const colPhoneSel = document.getElementById('sq-col-phone');
     const colAddrSel = document.getElementById('sq-col-address');
+    const sourceInput = document.getElementById('sq-source-input');
     const importBtn = document.getElementById('sq-import-btn');
     const statusEl = document.getElementById('sq-status');
     const propList = document.getElementById('sq-proposed-list');
@@ -204,6 +212,7 @@
           colPhoneSel.innerHTML = hdrs.map(h => `<option value="${esc(h)}"${h === pg ? ' selected' : ''}>${esc(h)}</option>`).join('');
           const ag = hdrs.find(x => ['address', 'house', 'island', 'residence', 'location'].some(k => x.toLowerCase().includes(k))) || '';
           colAddrSel.innerHTML = '<option value="">— None —</option>' + hdrs.map(h => `<option value="${esc(h)}"${h === ag ? ' selected' : ''}>${esc(h)}</option>`).join('');
+          if (sourceInput) sourceInput.value = f.name.replace(/\.[^/.]+$/, '').trim();
           mapper.classList.remove('hidden');
           showStatus(`Loaded ${parsedRows.length} rows. Click "Save & Cross-Check".`);
         } catch (err) { showStatus('Error reading file: ' + err.message); }
@@ -234,7 +243,7 @@
         try {
           for (let i = 0; i < clean.length; i += 50) {
             showStatus(`Saving & checking ${Math.min(i + 50, clean.length)} / ${clean.length}...`);
-            const res = await fetch('/api/phones/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows: clean.slice(i, i + 50) }) });
+            const res = await fetch('/api/phones/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows: clean.slice(i, i + 50), source: sourceInput ? sourceInput.value.trim() : '' }) });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
             added += data.added || 0; skipped += data.skipped_existing || 0; autoMerged += data.auto_merged || 0;
