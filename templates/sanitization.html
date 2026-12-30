@@ -241,9 +241,9 @@
         importBtn.disabled = true;
         let added = 0, skipped = 0, autoMerged = 0;
         try {
-          for (let i = 0; i < clean.length; i += 50) {
-            showStatus(`Saving & checking ${Math.min(i + 50, clean.length)} / ${clean.length}...`);
-            const res = await fetch('/api/phones/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows: clean.slice(i, i + 50), source: sourceInput ? sourceInput.value.trim() : '' }) });
+          for (let i = 0; i < clean.length; i += 250) {
+            showStatus(`Saving & checking ${Math.min(i + 250, clean.length)} / ${clean.length}...`);
+            const res = await fetch('/api/phones/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows: clean.slice(i, i + 250), source: sourceInput ? sourceInput.value.trim() : '' }) });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
             added += data.added || 0; skipped += data.skipped_existing || 0; autoMerged += data.auto_merged || 0;

@@ -2202,7 +2202,7 @@ def api_phones_import():
         clean_rows = []
         unique_names = set()
         unique_phones = set()
-        for r in rows[:200]:
+        for r in rows[:500]:
             name = str(r.get("name", "")).strip()[:200]
             phone = str(r.get("phone", "")).strip()[:60]
             address = str(r.get("address", "")).strip()
@@ -2239,9 +2239,16 @@ def api_phones_import():
             .all()
         )
         people_by_name = {}
+        matched_pids = []
         for p in matched_people:
             nkey = (p.name or "").strip().lower()
             people_by_name.setdefault(nkey, []).append(p)
+            matched_pids.append(p.id)
+
+        pids_with_phone = set()
+        if matched_pids:
+            for (pid,) in db.query(PersonPhone.person_id).filter(PersonPhone.person_id.in_(matched_pids)).distinct().all():
+                pids_with_phone.add(pid)
 
         user = current_user()
         who = (user.name if user else None) or session.get("user_name") or "User"
@@ -2274,7 +2281,8 @@ def api_phones_import():
                     target = addr_hits[0]
                     status = "merged"
                     linked_pid = target.id
-                    has_any = db.query(PersonPhone).filter_by(person_id=target.id).first() is not None
+                    has_any = target.id in pids_with_phone
+                    pids_with_phone.add(target.id)
                     db.add(PersonPhone(
                         person_id=target.id,
                         phone_number=phone,
