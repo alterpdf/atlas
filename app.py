@@ -208,6 +208,7 @@ class PersonPhone(Base):
     status = Column(String(20), default="verified", nullable=False, index=True)  # verified / pending / rejected
     submitted_by_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     sanitized_by_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    source = Column(String(200), default="", nullable=False)
     added_by = Column(String(120), default="Super Admin", nullable=False)
     created_at = Column(DateTime, default=utcnow)
 
@@ -254,6 +255,7 @@ class PhoneImportEntry(Base):
     phone = Column(String(60), nullable=False, index=True)
     address = Column(Text, default="", nullable=False)
     extra_data = Column(Text, default="", nullable=False)
+    source = Column(String(200), default="", nullable=False)
     status = Column(String(30), default="needs_search", nullable=False, index=True)  # exact / needs_search / already_in_db / merged / skipped
     linked_person_id = Column(Integer, ForeignKey("persons.id"), nullable=True, index=True)
     added_by = Column(String(120), default="Super Admin", nullable=False)
@@ -335,6 +337,7 @@ def run_light_migrations():
             ("status", "VARCHAR(20) DEFAULT 'verified'"),
             ("submitted_by_id", "INTEGER"),
             ("sanitized_by_id", "INTEGER"),
+            ("source", "VARCHAR(200) DEFAULT ''"),
         ]
         with engine.begin() as conn:
             for col, coltype in pp_add:
@@ -349,7 +352,7 @@ def run_light_migrations():
     if "phone_import_entries" in tables:
         piecols = {c["name"] for c in inspector.get_columns("phone_import_entries")}
         with engine.begin() as conn:
-            for col, coltype in [("address", "TEXT DEFAULT ''"), ("extra_data", "TEXT DEFAULT ''")]:
+            for col, coltype in [("address", "TEXT DEFAULT ''"), ("extra_data", "TEXT DEFAULT ''"), ("source", "VARCHAR(200) DEFAULT ''")]:
                 if col not in piecols:
                     conn.execute(text(f"ALTER TABLE phone_import_entries ADD COLUMN {col} {coltype}"))
 
@@ -1964,6 +1967,7 @@ def phones_page():
                 "phone": pp.phone_number,
                 "label": pp.label or "Mobile",
                 "status": pp.status,
+                "source": pp.source or "",
                 "added_by": pp.added_by or "",
             }
             seen_keys.add((p.id, normalize_phone_digits(pp.phone_number) or pp.phone_number.strip()))
@@ -1991,6 +1995,7 @@ def phones_page():
                 "phone": p.phone,
                 "label": "Primary",
                 "status": "verified",
+                "source": p.source or "Database",
                 "added_by": "Database",
             })
 
@@ -2029,6 +2034,7 @@ def api_phones_propose_link():
     person_id = payload.get("person_id")
     phone = str(payload.get("phone", "")).strip()[:60]
     label = str(payload.get("label", "Mobile")).strip()[:40] or "Mobile"
+    source = str(payload.get("source", "")).strip()[:200]
     if not person_id or not phone:
         return jsonify({"ok": False, "error": "person_id and phone are required"}), 400
     p = db.get(Person, int(person_id))
@@ -2053,6 +2059,7 @@ def api_phones_propose_link():
         submitted_by_id=user.id,
         sanitized_by_id=user.id if is_sanitizer else None,
         note="Submitted via Phone Numbers page",
+        source=source,
         added_by=user.name or user.username,
     )
     db.add(pp)
@@ -2189,6 +2196,7 @@ def api_phones_import():
         db = get_db()
         payload = request.get_json(silent=True) or {}
         rows = payload.get("rows") or []
+        batch_source = str(payload.get("source", "")).strip()[:200]
 
         import json as _json
         clean_rows = []
@@ -2277,6 +2285,7 @@ def api_phones_import():
                         submitted_by_id=user.id if user else None,
                         sanitized_by_id=user.id if user else None,
                         note="Auto-merged (Name + Address match)",
+                        source=batch_source,
                         added_by=who,
                     ))
                     if not (target.phone or "").strip():
@@ -2290,7 +2299,7 @@ def api_phones_import():
                 status = "needs_search"
                 linked_pid = None
 
-            db.add(PhoneImportEntry(name=name, phone=phone, address=address, extra_data=extra_str, status=status, linked_person_id=linked_pid, added_by=who))
+            db.add(PhoneImportEntry(name=name, phone=phone, address=address, extra_data=extra_str, source=batch_source, status=status, linked_person_id=linked_pid, added_by=who))
             added += 1
 
         if auto_merged:
@@ -2368,6 +2377,7 @@ def api_phones_merge(entry_id):
             submitted_by_id=user.id,
             sanitized_by_id=user.id,
             note="Merged via Sanitization Queue",
+            source=entry.source or "",
             added_by=user.name or "Sanitizer",
         ))
     if not (p.phone or "").strip():
