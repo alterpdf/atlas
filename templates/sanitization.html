@@ -230,16 +230,16 @@
         }).filter(r => r.name && r.phone);
         if (!clean.length) return showStatus('No valid rows found.');
         importBtn.disabled = true;
-        let added = 0, skipped = 0;
+        let added = 0, skipped = 0, autoMerged = 0;
         try {
           for (let i = 0; i < clean.length; i += 50) {
             showStatus(`Saving & checking ${Math.min(i + 50, clean.length)} / ${clean.length}...`);
             const res = await fetch('/api/phones/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows: clean.slice(i, i + 50) }) });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
-            added += data.added || 0; skipped += data.skipped_existing || 0;
+            added += data.added || 0; skipped += data.skipped_existing || 0; autoMerged += data.auto_merged || 0;
           }
-          showStatus(`Done! Saved ${added} new entries (${skipped} duplicates skipped). Reloading...`);
+          showStatus(`Done! Saved ${added} new entries (${autoMerged} auto-merged by Name + Address, ${skipped} duplicates skipped). Reloading...`);
           setTimeout(() => window.location.reload(), 700);
         } catch (err) { showStatus('Error: ' + err.message); importBtn.disabled = false; }
       });
