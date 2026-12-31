@@ -1949,6 +1949,22 @@ def normalize_phone_digits(raw):
     return "".join(ch for ch in str(raw or "") if ch.isdigit())
 
 
+def normalize_e164_phone(raw):
+    """Strip Excel leading apostrophe and formatting, returning e.g. '+9609488300'."""
+    s = str(raw or "").strip().lstrip("'").strip()
+    if not s:
+        return ""
+    has_plus = s.startswith("+")
+    digits = "".join(ch for ch in s if ch.isdigit())
+    return f"+{digits}" if has_plus else digits
+
+
+def is_valid_phone_with_cc(raw):
+    """Require a leading '+' country code and 7-15 digits."""
+    norm = normalize_e164_phone(raw)
+    return bool(re.match(r"^\+[1-9][0-9]{6,14}$", norm))
+
+
 # ---------------------------------------------------------------------------
 # Routes: Phone Numbers Search (/phones)
 # ---------------------------------------------------------------------------
@@ -2061,11 +2077,13 @@ def api_phones_propose_link():
     user = current_user()
     payload = request.get_json(silent=True) or {}
     person_id = payload.get("person_id")
-    phone = str(payload.get("phone", "")).strip()[:60]
+    phone = normalize_e164_phone(payload.get("phone", ""))[:60]
     label = str(payload.get("label", "Mobile")).strip()[:40] or "Mobile"
     source = str(payload.get("source", "")).strip()[:200]
     if not person_id or not phone:
         return jsonify({"ok": False, "error": "person_id and phone are required"}), 400
+    if not is_valid_phone_with_cc(phone):
+        return jsonify({"ok": False, "error": "Rejected: phone number must include a country code (e.g. +9609488300)."}), 400
     p = db.get(Person, int(person_id))
     if not p:
         return jsonify({"ok": False, "error": "Person not found"}), 404
@@ -2233,7 +2251,7 @@ def api_phones_import():
         unique_phones = set()
         for r in rows[:500]:
             name = str(r.get("name", "")).strip()[:200]
-            phone = str(r.get("phone", "")).strip().lstrip("'").strip()[:60]
+            phone = normalize_e164_phone(r.get("phone", ""))[:60]
             address = str(r.get("address", "")).strip()
             extra = r.get("extra") if isinstance(r.get("extra"), dict) else {}
             extra_str = _json.dumps(extra, ensure_ascii=False) if extra else ""
@@ -2284,6 +2302,7 @@ def api_phones_import():
         added = 0
         skipped_existing = 0
         auto_merged = 0
+        flagged_no_cc = 0
         for name, phone, address, extra_str in clean_rows:
             key = (name.lower(), phone)
             if key in existing_entries:
@@ -2291,7 +2310,11 @@ def api_phones_import():
                 continue
             existing_entries.add(key)
 
-            if phone in phone_to_person_id:
+            if not is_valid_phone_with_cc(phone):
+                status = "skipped"
+                linked_pid = None
+                flagged_no_cc += 1
+            elif phone in phone_to_person_id:
                 status = "already_in_db"
                 linked_pid = phone_to_person_id[phone]
             elif name.lower() in people_by_name:
@@ -2342,7 +2365,7 @@ def api_phones_import():
         if auto_merged:
             log_audit(db, "edit", f"Auto-merged {auto_merged} phone numbers via unique Name + Address match")
         db.commit()
-        return jsonify({"added": added, "skipped_existing": skipped_existing, "auto_merged": auto_merged})
+        return jsonify({"added": added, "skipped_existing": skipped_existing, "auto_merged": auto_merged, "flagged_no_cc": flagged_no_cc})
     except Exception as exc:
         import traceback
         traceback.print_exc()
