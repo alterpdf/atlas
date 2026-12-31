@@ -1904,16 +1904,45 @@ def graph_connect():
 # ---------------------------------------------------------------------------
 # Helpers: Phone Normalization
 # ---------------------------------------------------------------------------
+_ADDR_STOP_WORDS = {
+    "male", "kaafu", "atoll", "magu", "road", "huv", "flat", "floor",
+    "no", "rs", "dhaftharu", "house", "ge", "maldives",
+}
+
+def _normalize_house_part(addr):
+    s = (addr or "").strip().lower()
+    s = s.replace("é", "e").replace("'", "").replace("’", "")
+    # Take the house/building part before the first comma or slash
+    house = re.split(r"[,/]", s, maxsplit=1)[0].strip()
+    # Normalize Maldivian ward prefixes like "m. anfa" -> "m anfa"
+    house = re.sub(r"[^a-z0-9]+", " ", house).strip()
+    return house
+
 def addresses_match(imported_addr, person_addr):
-    a = (imported_addr or "").strip().lower()
-    b = (person_addr or "").strip().lower()
+    a = (imported_addr or "").strip().lower().replace("é", "e").replace("'", "").replace("’", "")
+    b = (person_addr or "").strip().lower().replace("é", "e").replace("'", "").replace("’", "")
     if not a or not b:
         return False
-    if a in b or b in a:
+    if a == b:
         return True
-    toks_a = {t for t in re.split(r"[^a-z0-9]+", a) if len(t) >= 3}
-    toks_b = {t for t in re.split(r"[^a-z0-9]+", b) if len(t) >= 3}
-    return bool(toks_a and toks_b and len(toks_a & toks_b) >= 1)
+
+    ha = _normalize_house_part(a)
+    hb = _normalize_house_part(b)
+    if not ha or not hb:
+        return False
+
+    # Require matching house name (never match on "male" / island / generic words alone)
+    if ha == hb:
+        # Ensure it's not just a generic word like "male"
+        ha_sig = [t for t in ha.split() if len(t) >= 2 and t not in _ADDR_STOP_WORDS]
+        return bool(ha_sig)
+
+    # Allow match if full house name without ward prefix matches AND contains a distinctive name/number
+    ha_toks = [t for t in ha.split() if len(t) >= 3 and t not in _ADDR_STOP_WORDS]
+    hb_toks = [t for t in hb.split() if len(t) >= 3 and t not in _ADDR_STOP_WORDS]
+    if not ha_toks or not hb_toks:
+        return False
+    return ha_toks == hb_toks
 
 
 def normalize_phone_digits(raw):
@@ -2204,7 +2233,7 @@ def api_phones_import():
         unique_phones = set()
         for r in rows[:500]:
             name = str(r.get("name", "")).strip()[:200]
-            phone = str(r.get("phone", "")).strip()[:60]
+            phone = str(r.get("phone", "")).strip().lstrip("'").strip()[:60]
             address = str(r.get("address", "")).strip()
             extra = r.get("extra") if isinstance(r.get("extra"), dict) else {}
             extra_str = _json.dumps(extra, ensure_ascii=False) if extra else ""
